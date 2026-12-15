@@ -4,6 +4,9 @@
 
 export type ProvenanceEventType =
   | 'MANUFACTURED'
+  | 'REVISION_REQUESTED'
+  | 'REVISION_RESUBMITTED'
+  | 'REJECTED'
   | 'CERTIFIED'
   | 'SHIPPED'
   | 'RECEIVED'
@@ -99,7 +102,16 @@ export interface ProvenanceValidationResult {
   };
 }
 
+export interface QualityEvent extends ProvenanceEventBase {
+  eventType: 'REVISION_REQUESTED' | 'REVISION_RESUBMITTED' | 'REJECTED';
+  reason: string;
+  revisionNumber: number;
+  displayComponentID: string;
+  location: string;
+}
+
 export type ProvenanceEvent =
+  | QualityEvent
   | ManufacturedEvent
   | CertifiedEvent
   | ShippedEvent
