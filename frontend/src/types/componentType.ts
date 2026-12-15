@@ -4,5 +4,6 @@ export interface ComponentTypeConfig {
   code: string;
   componentNumber: string;
   active: boolean;
+  archivedAt?: string;
   createdAt: string;
 }
