@@ -27,6 +27,10 @@ function getStageState(stage: ComponentStatus, current: string): 'completed' | '
   const stageIdx = order.indexOf(stage);
   const currentIdx = order.indexOf(current as ComponentStatus);
 
+  if (current === 'REVISION_REQUIRED' || current === 'REJECTED') {
+    return stage === 'MANUFACTURED' ? 'completed' : 'pending';
+  }
+
   if (currentIdx === -1) {
     return 'pending';
   }
@@ -100,7 +104,7 @@ export function LifecyclePage() {
           <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
             <div style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xl)', fontWeight: 600 }}>{component.componentID}</div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xl)', fontWeight: 600 }}>{component.displayComponentID || component.componentID}</div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginTop: 4 }}>{component.componentType}</div>
               </div>
               <span className={`status-badge ${component.status}`}>
@@ -109,6 +113,18 @@ export function LifecyclePage() {
               </span>
             </div>
           </div>
+
+          {component.qualityDecision && (
+            <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
+              <div className="panel-header"><span className="panel-title">Latest Quality Decision</span></div>
+              <div className="panel-body">
+                <p>{component.qualityDecision.eventType.replaceAll('_', ' ')}</p>
+                <p>Revision count: {component.revisionCount ?? 0}</p>
+                <p style={{ overflowWrap: 'anywhere' }}>{component.qualityDecision.reason}</p>
+                {component.status === 'REJECTED' && <p>Lifecycle terminated at certification.</p>}
+              </div>
+            </div>
+          )}
 
           {/* Horizontal lifecycle tracker */}
           <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
