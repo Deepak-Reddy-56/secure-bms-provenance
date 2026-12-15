@@ -76,7 +76,7 @@ function EventCard({ event }: { event: ProvenanceEvent }) {
 
   return (
     <div
-      className={`prov-event${expanded ? ' expanded' : ''}`}
+      className={`prov-event ${event.eventType}${expanded ? ' expanded' : ''}`}
       onClick={() => setExpanded(e => !e)}
       role="button"
       tabIndex={0}
@@ -310,7 +310,7 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
       )}
 
       {history.events.length > 0 && (
-        <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
+        <div className={`panel quality-panel ${history.events.some(event => event.eventType === 'REJECTED') ? 'REJECTED' : history.events.some(event => event.eventType === 'REVISION_REQUESTED') ? 'REVISION_REQUESTED' : ''}`} style={{ marginBottom: 'var(--space-6)' }}>
           <div className="panel-body">
             <strong>Revision requests: {history.events.filter(event => event.eventType === 'REVISION_REQUESTED').length}</strong>
             {history.events.some(event => event.eventType === 'REJECTED') && (
