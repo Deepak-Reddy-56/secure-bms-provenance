@@ -322,6 +322,13 @@ function toOperationalComponentView(component) {
     manufactureDate: component.manufactureDate,
     location: component.location,
     status: component.status,
+    displayComponentID: component.displayComponentID || component.componentID,
+    revisionCount: component.revisionCount ?? 0,
+    qualityDecision: component.qualityDecision ? {
+      eventType: component.qualityDecision.eventType,
+      reason: component.qualityDecision.reason,
+      revisionNumber: component.qualityDecision.revisionNumber,
+    } : undefined,
   };
 }
 
@@ -1583,6 +1590,58 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(code, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ error: msg }));
         }
+      }
+    }
+
+    // Pre-certification quality mutations use the authenticated Fabric identity.
+    const qualityMatch = pathname.match(/^\/api\/(certifier|manufacturer)\/components\/([^/]+)\/(request-revision|reject|resubmit)$/);
+    if (req.method === 'POST' && qualityMatch) {
+      const [, scope, encodedId, action] = qualityMatch;
+      const operations = {
+        'request-revision': { role: 'CERTIFIER', transaction: 'RequestRevision', field: 'reason' },
+        reject: { role: 'CERTIFIER', transaction: 'RejectComponent', field: 'reason' },
+        resubmit: { role: 'MANUFACTURER', transaction: 'ResubmitComponent', field: 'correctiveAction' },
+      };
+      const operation = operations[action];
+      const respond = (status, payload) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(payload));
+      };
+
+      if (scope.toUpperCase() !== operation.role || !hasRole(session, operation.role)) {
+        return respond(403, { error: 'Unauthorized role.' });
+      }
+
+      try {
+        const id = decodeURIComponent(encodedId);
+        if (!validateComponentIdFormat(id).valid || id !== id.trim().toUpperCase()) {
+          return respond(400, { error: 'Canonical component ID required.' });
+        }
+        const body = await parseJsonBody(req);
+        const remarks = body?.[operation.field];
+        if (typeof remarks !== 'string' || !remarks.trim() || remarks.trim().length > 1000) {
+          return respond(400, { error: 'Quality remarks must contain 1 to 1000 characters.' });
+        }
+
+        const { output } = await invokeChaincode(operation.transaction, [id, remarks.trim()], identity);
+        let component;
+        try {
+          component = JSON.parse(output);
+        } catch {
+          component = await getComponentFromLedger(id, identity);
+        }
+        return respond(200, { success: true, component: toOperationalComponentView(component) });
+      } catch (err) {
+        const msg = cleanFabricError(err);
+        if (err instanceof URIError) return respond(400, { error: 'Invalid component ID.' });
+        if (Number.isInteger(err.statusCode)) return respond(err.statusCode, { error: msg });
+        if (/Unauthorized role|original manufacturer|Enrollment identity/.test(msg)) {
+          return respond(403, { error: 'Quality operation not authorized.' });
+        }
+        if (msg.includes('not found')) return respond(404, { error: 'Component not found.' });
+        if (msg.includes('Invalid component status')) return respond(409, { error: 'Invalid component status for quality operation.' });
+        console.error('Quality operation failed:', err.message);
+        return respond(500, { error: 'Quality operation failed.' });
       }
     }
 
