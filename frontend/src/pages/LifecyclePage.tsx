@@ -22,13 +22,13 @@ const STAGE_ACTORS: Record<string, string> = {
   ASSEMBLED:    'ASSEMBLER',
 };
 
-function getStageState(stage: ComponentStatus, current: string): 'completed' | 'current' | 'pending' {
+function getStageState(stage: ComponentStatus, current: string): 'completed' | 'current' | 'pending' | 'revision' | 'rejected' {
   const order = STAGES;
   const stageIdx = order.indexOf(stage);
   const currentIdx = order.indexOf(current as ComponentStatus);
 
   if (current === 'REVISION_REQUIRED' || current === 'REJECTED') {
-    return stage === 'MANUFACTURED' ? 'completed' : 'pending';
+    return stage === 'MANUFACTURED' ? 'completed' : stage === 'CERTIFIED' ? (current === 'REJECTED' ? 'rejected' : 'revision') : 'pending';
   }
 
   if (currentIdx === -1) {
@@ -115,7 +115,7 @@ export function LifecyclePage() {
           </div>
 
           {component.qualityDecision && (
-            <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
+            <div className={`panel quality-panel ${component.qualityDecision.eventType}`} style={{ marginBottom: 'var(--space-6)' }}>
               <div className="panel-header"><span className="panel-title">Latest Quality Decision</span></div>
               <div className="panel-body">
                 <p>{component.qualityDecision.eventType.replace(/_/g, ' ')}</p>
@@ -138,7 +138,7 @@ export function LifecyclePage() {
                   return (
                     <div key={stage} className={`lifecycle-step ${state}`}>
                       <div className="lifecycle-step-marker">
-                        {state === 'completed' ? '✓' : idx + 1}
+                        {state === 'completed' ? '✓' : state === 'revision' ? '!' : state === 'rejected' ? '×' : idx + 1}
                       </div>
                       <div className="lifecycle-step-label">{stage}</div>
                     </div>
@@ -167,7 +167,7 @@ export function LifecyclePage() {
                 {STAGES.map((stage, idx) => {
                   const state = getStageState(stage, currentStatus);
                   return (
-                    <tr key={stage}>
+                    <tr key={stage} className={`quality-stage ${state}`}>
                       <td style={{ color: 'var(--text-placeholder)', fontSize: 'var(--text-xs)' }}>{idx + 1}</td>
                       <td>
                         <span style={{ fontWeight: 600, fontSize: 'var(--text-xs)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
@@ -180,6 +180,8 @@ export function LifecyclePage() {
                       <td>
                         {state === 'completed' && <span style={{ color: 'var(--success)', fontSize: 'var(--text-xs)', fontWeight: 700 }}>✓ Complete</span>}
                         {state === 'current'   && <span style={{ color: 'var(--interactive)', fontSize: 'var(--text-xs)', fontWeight: 700 }}>● Current</span>}
+                        {state === 'revision' && <strong>Revision required</strong>}
+                        {state === 'rejected' && <strong>Rejected</strong>}
                         {state === 'pending'   && <span style={{ color: 'var(--text-placeholder)', fontSize: 'var(--text-xs)' }}>○ Pending</span>}
                       </td>
                       <td style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{STAGE_DESCRIPTIONS[stage]}</td>
