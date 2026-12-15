@@ -118,7 +118,7 @@ export function LifecyclePage() {
             <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
               <div className="panel-header"><span className="panel-title">Latest Quality Decision</span></div>
               <div className="panel-body">
-                <p>{component.qualityDecision.eventType.replaceAll('_', ' ')}</p>
+                <p>{component.qualityDecision.eventType.replace(/_/g, ' ')}</p>
                 <p>Revision count: {component.revisionCount ?? 0}</p>
                 <p style={{ overflowWrap: 'anywhere' }}>{component.qualityDecision.reason}</p>
                 {component.status === 'REJECTED' && <p>Lifecycle terminated at certification.</p>}
