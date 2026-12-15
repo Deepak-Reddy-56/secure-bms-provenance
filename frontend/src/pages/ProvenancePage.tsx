@@ -11,6 +11,7 @@ function formatDate(iso: string): string {
 }
 
 const EVENT_ICONS: Record<string, string> = {
+  REVISION_REQUESTED: '↶', REVISION_RESUBMITTED: '↻', REJECTED: '×',
   MANUFACTURED: 'M', CERTIFIED: '✓', SHIPPED: '→',
   RECEIVED: '↓', TRANSFERRED: '⇄', ASSEMBLED: '⚙',
 };
@@ -20,7 +21,13 @@ function EventCard({ event }: { event: ProvenanceEvent }) {
 
   const fields: { label: string; value: string }[] = [];
 
-  if (event.eventType === 'MANUFACTURED') {
+  if (event.eventType === 'REVISION_REQUESTED' || event.eventType === 'REVISION_RESUBMITTED' || event.eventType === 'REJECTED') {
+    fields.push({ label: event.eventType === 'REVISION_RESUBMITTED' ? 'Corrective action' : 'Reason', value: event.reason });
+    fields.push({ label: 'Revision number', value: String(event.revisionNumber) });
+    fields.push({ label: 'Component ID', value: event.displayComponentID });
+    fields.push({ label: 'Actor', value: event.actor });
+    fields.push({ label: 'Location', value: event.location });
+  } else if (event.eventType === 'MANUFACTURED') {
     fields.push({ label: 'Manufacturer', value: (event as any).manufacturer });
     fields.push({ label: 'Location',     value: (event as any).location });
   } else if (event.eventType === 'CERTIFIED') {
@@ -250,7 +257,7 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
                     {validation.checks.requiredEventsPresent ? 'Complete' : 'Incomplete'}
                   </span>
                   <span className="kpi-sub">
-                    {validation.completedStages} / {validation.expectedSequence.length} stages present
+                    {validation.valid && validation.actualSequence.includes('REJECTED') ? 'Terminal rejection recorded; downstream stages not required' : `${validation.completedStages} / ${validation.expectedSequence.length} stages present`}
                   </span>
                 </div>
               </div>
@@ -299,6 +306,17 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {history.events.length > 0 && (
+        <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
+          <div className="panel-body">
+            <strong>Revision requests: {history.events.filter(event => event.eventType === 'REVISION_REQUESTED').length}</strong>
+            {history.events.some(event => event.eventType === 'REJECTED') && (
+              <p style={{ color: 'var(--danger, #b91c1c)' }}>Permanently rejected — not approved for downstream processing.</p>
+            )}
+          </div>
         </div>
       )}
 
