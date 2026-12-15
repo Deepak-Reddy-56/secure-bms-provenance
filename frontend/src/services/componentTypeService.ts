@@ -20,10 +20,11 @@ export async function getComponentTypes(
 }
 
 export async function getAdminComponentTypes(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includeArchived = false
 ): Promise<ComponentTypeConfig[]> {
   const response = await api.get<ComponentTypesResponse>(
-    '/api/admin/component-types',
+    '/api/admin/component-types' + (includeArchived ? '?includeArchived=true' : ''),
     signal
   );
   return response.componentTypes;
@@ -55,5 +56,15 @@ export async function updateAdminComponentTypeStatus(
     { active },
     signal
   );
+  return response.componentType;
+}
+
+export async function deleteAdminComponentType(id: string): Promise<ComponentTypeConfig> {
+  const response = await api.delete<ComponentTypeResponse>('/api/admin/component-types/' + encodeURIComponent(id));
+  return response.componentType;
+}
+
+export async function restoreAdminComponentType(id: string): Promise<ComponentTypeConfig> {
+  const response = await api.put<ComponentTypeResponse>('/api/admin/component-types/' + encodeURIComponent(id) + '/restore', {});
   return response.componentType;
 }

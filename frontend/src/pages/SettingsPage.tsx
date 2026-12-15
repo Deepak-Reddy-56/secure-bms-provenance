@@ -13,6 +13,8 @@ import {
 import {
   createAdminComponentType,
   getAdminComponentTypes,
+  deleteAdminComponentType,
+  restoreAdminComponentType,
   updateAdminComponentTypeStatus,
 } from '../services/componentTypeService';
 import type { ComponentTypeConfig } from '../types/componentType';
@@ -20,6 +22,8 @@ import type { LocationConfig } from '../types/location';
 import {
   createAdminLocation,
   getAdminLocations,
+  deleteAdminLocation,
+  restoreAdminLocation,
   updateAdminLocationStatus,
 } from '../services/locationService';
 import './SettingsPage.css';
@@ -63,6 +67,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
   const [componentTypesLoading, setComponentTypesLoading] = useState(true);
   const [componentTypeSaving, setComponentTypeSaving] = useState(false);
   const [componentTypeActionId, setComponentTypeActionId] = useState<string | null>(null);
+  const [showDeletedComponentTypes, setShowDeletedComponentTypes] = useState(false);
   const [componentTypeError, setComponentTypeError] = useState<string | null>(null);
   const [componentTypeName, setComponentTypeName] = useState('');
   const [componentTypeCode, setComponentTypeCode] = useState('');
@@ -72,6 +77,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
   const [locationsLoading, setLocationsLoading] = useState(true);
   const [locationSaving, setLocationSaving] = useState(false);
   const [locationActionId, setLocationActionId] = useState<string | null>(null);
+  const [showDeletedLocations, setShowDeletedLocations] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationName, setLocationName] = useState('');
   const [locationCode, setLocationCode] = useState('');
@@ -102,7 +108,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
     setComponentTypeError(null);
 
     try {
-      setComponentTypes(await getAdminComponentTypes());
+      setComponentTypes(await getAdminComponentTypes(undefined, true));
     } catch (err) {
       setComponentTypeError(getErrorMessage(err));
     } finally {
@@ -122,7 +128,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
     setLocationError(null);
 
     try {
-      setLocations(await getAdminLocations());
+      setLocations(await getAdminLocations(undefined, true));
     } catch (err) {
       setLocationError(getErrorMessage(err));
     } finally {
@@ -418,6 +424,10 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
           >
             {componentTypesLoading ? 'Refreshing…' : 'Refresh'}
           </button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={componentTypesLoading}
+            onClick={() => setShowDeletedComponentTypes(value => !value)}>
+            {showDeletedComponentTypes ? 'Hide Deleted' : 'Show Deleted'}
+          </button>
         </div>
 
         <div className="admin-section-body">
@@ -514,7 +524,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {componentTypes.map(componentType => {
+                  {componentTypes.filter(item => showDeletedComponentTypes || !item.archivedAt).map(componentType => {
                     const busy = componentTypeActionId === componentType.id;
 
                     return (
@@ -531,18 +541,36 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
                         <td>
                           <span className={`admin-status ${componentType.active ? 'active' : 'inactive'}`}>
                             <span className="admin-status-dot" aria-hidden="true" />
-                            {componentType.active ? 'Active' : 'Inactive'}
+                            {componentType.archivedAt ? 'Deleted' : componentType.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
                         <td>
-                          <button
+                          <div className="admin-actions">
+                          {!componentType.archivedAt && (<button
                             type="button"
                             className="btn btn-secondary btn-sm"
                             onClick={() => void handleComponentTypeStatus(componentType)}
                             disabled={busy}
                           >
                             {busy ? 'Updating…' : componentType.active ? 'Deactivate' : 'Activate'}
+                          </button>)}
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+                            onClick={async () => {
+                              if (!componentType.archivedAt && !window.confirm('Delete ' + componentType.name + '? Historical records will be preserved.')) return;
+                              setComponentTypeActionId(componentType.id);
+                              setComponentTypeError(null);
+                              try {
+                                const updated = await (componentType.archivedAt ? restoreAdminComponentType(componentType.id) : deleteAdminComponentType(componentType.id));
+                                setComponentTypes(current => current.map(item => item.id === updated.id ? updated : item));
+                              } catch (err) {
+                                setComponentTypeError(getErrorMessage(err));
+                              } finally {
+                                setComponentTypeActionId(null);
+                              }
+                            }}>
+                            {componentType.archivedAt ? 'Restore' : 'Delete'}
                           </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -571,6 +599,10 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
             disabled={locationsLoading}
           >
             {locationsLoading ? 'Refreshing…' : 'Refresh'}
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={locationsLoading}
+            onClick={() => setShowDeletedLocations(value => !value)}>
+            {showDeletedLocations ? 'Hide Deleted' : 'Show Deleted'}
           </button>
         </div>
 
@@ -701,7 +733,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {locations.map(location => {
+                  {locations.filter(item => showDeletedLocations || !item.archivedAt).map(location => {
                     const busy = locationActionId === location.id;
 
                     return (
@@ -718,11 +750,12 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
                         <td>
                           <span className={'admin-status ' + (location.active ? 'active' : 'inactive')}>
                             <span className="admin-status-dot" aria-hidden="true" />
-                            {location.active ? 'Active' : 'Inactive'}
+                            {location.archivedAt ? 'Deleted' : location.active ? 'Active' : 'Inactive'}
                           </span>
                         </td>
                         <td>
-                          <button
+                          <div className="admin-actions">
+                          {!location.archivedAt && (<button
                             type="button"
                             className="btn btn-secondary btn-sm"
                             disabled={busy}
@@ -745,7 +778,24 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
                             }}
                           >
                             {busy ? 'Updating…' : location.active ? 'Deactivate' : 'Activate'}
+                          </button>)}
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+                            onClick={async () => {
+                              if (!location.archivedAt && !window.confirm('Delete ' + location.name + '? Historical records will be preserved.')) return;
+                              setLocationActionId(location.id);
+                              setLocationError(null);
+                              try {
+                                const updated = await (location.archivedAt ? restoreAdminLocation(location.id) : deleteAdminLocation(location.id));
+                                setLocations(current => current.map(item => item.id === updated.id ? updated : item));
+                              } catch (err) {
+                                setLocationError(getErrorMessage(err));
+                              } finally {
+                                setLocationActionId(null);
+                              }
+                            }}>
+                            {location.archivedAt ? 'Restore' : 'Delete'}
                           </button>
+                          </div>
                         </td>
                       </tr>
                     );

@@ -56,9 +56,10 @@ function translateDuplicateError(error, values) {
   return new Error('A location with these details already exists.');
 }
 
-async function listLocations({ includeInactive = false } = {}) {
+async function listLocations({ includeInactive = false, includeArchived = false } = {}) {
   const db = await getDb();
   const filter = includeInactive ? {} : { active: true };
+  if (!includeArchived) filter.archivedAt = { $exists: false };
 
   const documents = await db.collection('locations')
     .find(filter)
@@ -116,7 +117,7 @@ async function setLocationStatus(id, active) {
   const collection = db.collection('locations');
 
   const result = await collection.updateOne(
-    { id },
+    { id, archivedAt: { $exists: false } },
     { $set: { active } }
   );
 
@@ -127,9 +128,31 @@ async function setLocationStatus(id, active) {
   return publicRecord(await collection.findOne({ id }));
 }
 
+async function archiveLocation(id) {
+  const collection = (await getDb()).collection('locations');
+  const result = await collection.updateOne(
+    { id, archivedAt: { $exists: false } },
+    { $set: { active: false, archivedAt: new Date().toISOString() } }
+  );
+  if (!result.matchedCount) throw new Error('Record not found or already deleted.');
+  return publicRecord(await collection.findOne({ id }));
+}
+
+async function restoreLocation(id) {
+  const collection = (await getDb()).collection('locations');
+  const result = await collection.updateOne(
+    { id, archivedAt: { $exists: true } },
+    { $unset: { archivedAt: '' }, $set: { active: false } }
+  );
+  if (!result.matchedCount) throw new Error('Deleted record not found.');
+  return publicRecord(await collection.findOne({ id }));
+}
+
 module.exports = {
   listLocations,
   getLocation,
   createLocation,
   setLocationStatus,
+  archiveLocation,
+  restoreLocation,
 };

@@ -43,6 +43,8 @@ const {
   listComponentTypes,
   createComponentType,
   setComponentTypeStatus,
+  archiveComponentType,
+  restoreComponentType,
   resolveComponentType,
   findComponentTypeByCode,
 } = require('./componentTypeStore');
@@ -52,6 +54,8 @@ const {
   getLocation,
   createLocation,
   setLocationStatus,
+  archiveLocation,
+  restoreLocation,
 } = require('./locationStore');
 
 const {
@@ -1053,7 +1057,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET' && pathname === '/api/admin/component-types') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({
-            componentTypes: await listComponentTypes({ includeInactive: true }),
+            componentTypes: await listComponentTypes({ includeInactive: true, includeArchived: new URL(req.url, 'http://localhost').searchParams.get('includeArchived') === 'true' }),
           }));
         }
 
@@ -1066,6 +1070,15 @@ const server = http.createServer(async (req, res) => {
           });
 
           res.writeHead(201, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ componentType }));
+        }
+
+        const archiveMatch = pathname.match(/^\/api\/admin\/component-types\/([^/]+)(?:\/(restore))?$/);
+        if (archiveMatch && ((req.method === 'DELETE' && !archiveMatch[2]) ||
+          (req.method === 'PUT' && archiveMatch[2] === 'restore'))) {
+          const id = decodeURIComponent(archiveMatch[1]);
+          const componentType = await (archiveMatch[2] ? restoreComponentType(id) : archiveComponentType(id));
+          res.writeHead(200, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ componentType }));
         }
 
@@ -1125,7 +1138,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'GET' && pathname === '/api/admin/locations') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({
-            locations: await listLocations({ includeInactive: true }),
+            locations: await listLocations({ includeInactive: true, includeArchived: new URL(req.url, 'http://localhost').searchParams.get('includeArchived') === 'true' }),
           }));
         }
 
@@ -1138,6 +1151,15 @@ const server = http.createServer(async (req, res) => {
           });
 
           res.writeHead(201, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ location }));
+        }
+
+        const archiveMatch = pathname.match(/^\/api\/admin\/locations\/([^/]+)(?:\/(restore))?$/);
+        if (archiveMatch && ((req.method === 'DELETE' && !archiveMatch[2]) ||
+          (req.method === 'PUT' && archiveMatch[2] === 'restore'))) {
+          const id = decodeURIComponent(archiveMatch[1]);
+          const location = await (archiveMatch[2] ? restoreLocation(id) : archiveLocation(id));
+          res.writeHead(200, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ location }));
         }
 

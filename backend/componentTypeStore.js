@@ -60,9 +60,10 @@ function translateDuplicateError(error, values) {
   return new Error('A component type with these details already exists.');
 }
 
-async function listComponentTypes({ includeInactive = false } = {}) {
+async function listComponentTypes({ includeInactive = false, includeArchived = false } = {}) {
   const db = await getDb();
   const filter = includeInactive ? {} : { active: true };
+  if (!includeArchived) filter.archivedAt = { $exists: false };
 
   const documents = await db.collection('componentTypes')
     .find(filter)
@@ -164,7 +165,7 @@ async function setComponentTypeStatus(id, active) {
   const collection = db.collection('componentTypes');
 
   const result = await collection.updateOne(
-    { id },
+    { id, archivedAt: { $exists: false } },
     { $set: { active } }
   );
 
@@ -191,6 +192,26 @@ async function resolveComponentType(value) {
   );
 }
 
+async function archiveComponentType(id) {
+  const collection = (await getDb()).collection('componentTypes');
+  const result = await collection.updateOne(
+    { id, archivedAt: { $exists: false } },
+    { $set: { active: false, archivedAt: new Date().toISOString() } }
+  );
+  if (!result.matchedCount) throw new Error('Record not found or already deleted.');
+  return publicRecord(await collection.findOne({ id }));
+}
+
+async function restoreComponentType(id) {
+  const collection = (await getDb()).collection('componentTypes');
+  const result = await collection.updateOne(
+    { id, archivedAt: { $exists: true } },
+    { $unset: { archivedAt: '' }, $set: { active: false } }
+  );
+  if (!result.matchedCount) throw new Error('Deleted record not found.');
+  return publicRecord(await collection.findOne({ id }));
+}
+
 module.exports = {
   listComponentTypes,
   getComponentType,
@@ -199,5 +220,7 @@ module.exports = {
   findComponentTypeByName,
   createComponentType,
   setComponentTypeStatus,
+  archiveComponentType,
+  restoreComponentType,
   resolveComponentType,
 };
