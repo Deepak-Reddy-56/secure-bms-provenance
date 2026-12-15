@@ -13,10 +13,11 @@ export async function getLocations(
 }
 
 export async function getAdminLocations(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includeArchived = false
 ): Promise<LocationConfig[]> {
   const response = await api.get<{ locations: LocationConfig[] }>(
-    '/api/admin/locations',
+    '/api/admin/locations' + (includeArchived ? '?includeArchived=true' : ''),
     signal
   );
 
@@ -47,5 +48,15 @@ export async function updateAdminLocationStatus(
     signal
   );
 
+  return response.location;
+}
+
+export async function deleteAdminLocation(id: string): Promise<LocationConfig> {
+  const response = await api.delete<{ location: LocationConfig }>('/api/admin/locations/' + encodeURIComponent(id));
+  return response.location;
+}
+
+export async function restoreAdminLocation(id: string): Promise<LocationConfig> {
+  const response = await api.put<{ location: LocationConfig }>('/api/admin/locations/' + encodeURIComponent(id) + '/restore', {});
   return response.location;
 }
