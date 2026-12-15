@@ -221,3 +221,14 @@ export async function checkNetworkHealth(signal?: AbortSignal): Promise<boolean>
   return result.connected;
 }
 
+
+/** Pre-certification quality operations; IDs remain canonical. */
+export function requestRevision(id: string, reason: string, signal?: AbortSignal) {
+  return api.post<LifecycleActionResult>(`/api/certifier/components/${encodeURIComponent(id)}/request-revision`, { reason }, signal);
+}
+export function rejectComponent(id: string, reason: string, signal?: AbortSignal) {
+  return api.post<LifecycleActionResult>(`/api/certifier/components/${encodeURIComponent(id)}/reject`, { reason }, signal);
+}
+export function resubmitComponent(id: string, correctiveAction: string, signal?: AbortSignal) {
+  return api.post<LifecycleActionResult>(`/api/manufacturer/components/${encodeURIComponent(id)}/resubmit`, { correctiveAction }, signal);
+}
