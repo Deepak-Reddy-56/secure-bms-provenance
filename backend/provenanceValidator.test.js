@@ -107,3 +107,58 @@ test('classifies missing required provenance fields as incomplete provenance', (
   assert.equal(result.condition, 'INCOMPLETE');
   assert.equal(result.warning?.title, 'Incomplete provenance');
 });
+
+function quality(type, revisionNumber, overrides = {}) {
+  return event(type, { revisionNumber, reason: 'Inspection remarks', ...overrides });
+}
+
+test('accepts multiple completed revision cycles before certification', () => {
+  const result = validateProvenance([
+    validHistory[0],
+    quality('REVISION_REQUESTED', 1), quality('REVISION_RESUBMITTED', 1),
+    quality('REVISION_REQUESTED', 2), quality('REVISION_RESUBMITTED', 2),
+    ...validHistory.slice(1),
+  ]);
+  assert.equal(result.valid, true);
+  assert.equal(result.completedStages, 6);
+});
+
+test('accepts terminal rejection with or without prior revisions', () => {
+  assert.equal(validateProvenance([validHistory[0], quality('REJECTED', 0)]).valid, true);
+  assert.equal(validateProvenance([
+    validHistory[0], quality('REVISION_REQUESTED', 1),
+    quality('REVISION_RESUBMITTED', 1), quality('REJECTED', 1),
+  ]).valid, true);
+});
+
+test('rejects certification without resubmission and progression after rejection', () => {
+  for (const decision of [quality('REVISION_REQUESTED', 1), quality('REJECTED', 0)]) {
+    const result = validateProvenance([validHistory[0], decision, ...validHistory.slice(1)]);
+    assert.equal(result.valid, false);
+    assert.equal(result.checks.sequenceValid, false);
+  }
+});
+
+test('rejects incorrect revision numbers and resubmission by another manufacturer', () => {
+  for (const resubmission of [
+    quality('REVISION_RESUBMITTED', 2),
+    quality('REVISION_RESUBMITTED', 1, { actor: 'another-manufacturer' }),
+  ]) {
+    assert.equal(validateProvenance([
+      validHistory[0], quality('REVISION_REQUESTED', 1), resubmission,
+      ...validHistory.slice(1),
+    ]).valid, false);
+  }
+});
+
+test('requires quality decision remarks', () => {
+  assert.equal(validateProvenance([
+    validHistory[0], quality('REJECTED', 0, { reason: '' }),
+  ]).valid, false);
+});
+
+test('pending revision remains incomplete rather than approved', () => {
+  const result = validateProvenance([validHistory[0], quality('REVISION_REQUESTED', 1)]);
+  assert.equal(result.valid, false);
+  assert.equal(result.condition, 'INCOMPLETE');
+});
