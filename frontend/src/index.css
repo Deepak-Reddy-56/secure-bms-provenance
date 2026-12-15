@@ -1749,3 +1749,61 @@ code, .mono {
   .top-header { padding: 0 var(--space-4); }
   .prov-event-fields { grid-template-columns: 1fr; }
 }
+
+
+/* Pre-certification quality decisions: shared semantic palette. */
+.quality-remarks.form-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 104px;
+  height: auto;
+  padding: 12px 14px;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+.quality-remarks.form-input:focus-visible {
+  outline: 2px solid var(--interactive);
+  outline-offset: 2px;
+}
+.quality-actions { margin-top: var(--space-4); }
+.status-badge.REVISION_REQUIRED,
+.tx-success.REVISION_REQUIRED, .tx-success.REVISION_REQUESTED, .tx-success.REVISION_RESUBMITTED,
+.quality-panel.REVISION_REQUESTED, .quality-panel.REVISION_RESUBMITTED,
+.prov-event.REVISION_REQUESTED .prov-event-content, .prov-event.REVISION_RESUBMITTED .prov-event-content,
+.quality-stage.revision, .quality-button.REVISION_REQUIRED {
+  background: #fff4cc;
+  border-color: #d6b34b;
+  color: #714b00;
+}
+.status-badge.REJECTED, .tx-success.REJECTED, .quality-panel.REJECTED,
+.prov-event.REJECTED .prov-event-content, .quality-stage.rejected, .quality-button.REJECTED {
+  background: #fde8e8;
+  border-color: #e49a9a;
+  color: #991b1b;
+}
+.status-dot.REVISION_REQUIRED { background: #a16207; }
+.status-dot.REJECTED { background: #b91c1c; }
+.tx-success.REVISION_REQUIRED .tx-success-header,
+.tx-success.REVISION_REQUESTED .tx-success-header,
+.tx-success.REVISION_RESUBMITTED .tx-success-header,
+.prov-event-type.REVISION_REQUESTED, .prov-event-type.REVISION_RESUBMITTED,
+.lifecycle-step.revision .lifecycle-step-label { color: #714b00; }
+.tx-success.REJECTED .tx-success-header,
+.prov-event-type.REJECTED, .lifecycle-step.rejected .lifecycle-step-label { color: #991b1b; }
+.prov-event-dot.REVISION_REQUESTED, .prov-event-dot.REVISION_RESUBMITTED,
+.lifecycle-step.revision .lifecycle-step-marker {
+  background: #fff4cc; border-color: #a16207; color: #714b00;
+}
+.prov-event-dot.REJECTED, .lifecycle-step.rejected .lifecycle-step-marker {
+  background: #fde8e8; border-color: #b91c1c; color: #991b1b;
+}
+.prov-event.REVISION_REQUESTED:hover .prov-event-content,
+.prov-event.REVISION_RESUBMITTED:hover .prov-event-content { background: #ffedb0; }
+.prov-event.REJECTED:hover .prov-event-content { background: #fbdada; }
+.quality-button:not(:disabled):hover { filter: brightness(.96); }
+.prov-event-content { min-width: 0; overflow-wrap: anywhere; }
