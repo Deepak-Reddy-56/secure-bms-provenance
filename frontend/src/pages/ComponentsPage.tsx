@@ -16,6 +16,7 @@ import { getComponentTypes } from '../services/componentTypeService';
 import { getLocations } from '../services/locationService';
 import {
   certifyComponent, shipComponent, receiveComponent,
+  requestRevision, rejectComponent, resubmitComponent,
   transferCustody, assembleComponent, getActiveAssembler,
 } from '../services/componentService';
 import type { OperationalAssembler } from '../services/componentService';
@@ -24,6 +25,7 @@ import type { OperationalAssembler } from '../services/componentService';
 
 function StatusBadge({ status }: { status: ComponentStatus }) {
   const labels: Record<string, string> = {
+    REVISION_REQUIRED: 'Revision required', REJECTED: 'Rejected',
     MANUFACTURED: 'Manufactured', CERTIFIED: 'Certified', SHIPPED: 'Shipped',
     RECEIVED: 'Received', TRANSFERRED: 'Transferred', ASSEMBLED: 'Assembled',
   };
@@ -149,6 +151,8 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
   const action = useLifecycleAction();
 
   const [searchInput, setSearchInput] = useState('');
+  const [qualityRemarks, setQualityRemarks] = useState('');
+  useEffect(() => { setQualityRemarks(''); }, [search.component?.componentID, search.component?.status]);
   const [activeTab, setActiveTab] = useState<ActionTab>(
     permissions.canRegister ? 'register' :
       permissions.canCertify ? 'certify' :
@@ -420,7 +424,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
             </div>
             <div className="verify-result-header">
               <div>
-                <div className="verify-result-id">{search.component.componentID}</div>
+                <div className="verify-result-id">{search.component.displayComponentID || search.component.componentID}</div>
                 <div className="verify-result-type">{search.component.componentType}</div>
               </div>
               <StatusBadge status={search.component.status} />
@@ -431,6 +435,8 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                 { label: 'Manufacturing Date', value: search.component.manufactureDate },
                 { label: 'Location', value: search.component.location },
                 { label: 'Current Status', value: search.component.status },
+                { label: 'Revision Count', value: search.component.revisionCount ?? 0 },
+                { label: 'Latest Quality Remarks', value: search.component.qualityDecision?.reason || 'None' },
                 {
                   label: 'Current Holder',
                   value: search.verification.currentHolder || 'Not recorded',
@@ -514,6 +520,42 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
           </div>
         )}
       </div>
+
+      {/* Quality decisions are separate from the existing certification form. */}
+      {activeID && ((role === 'CERTIFIER' && componentStatus === 'MANUFACTURED') ||
+        (role === 'MANUFACTURER' && componentStatus === 'REVISION_REQUIRED')) && (
+        <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
+          <div className="panel-header"><span className="panel-title">Quality Decisions</span></div>
+          <div className="panel-body">
+            <div className="form-group">
+              <label className="form-label" htmlFor="quality-remarks">
+                {role === 'CERTIFIER' ? 'Inspection reason' : 'Corrective action'}
+              </label>
+              <textarea id="quality-remarks" className="form-input" rows={3} maxLength={1000}
+                value={qualityRemarks} onChange={e => setQualityRemarks(e.target.value)}
+                disabled={action.state === 'submitting'} />
+            </div>
+            <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+              {(role === 'CERTIFIER'
+                ? [{ title: 'Request Revision', status: 'REVISION_REQUIRED', run: requestRevision },
+                   { title: 'Reject Permanently', status: 'REJECTED', run: rejectComponent }]
+                : [{ title: 'Resubmit Component', status: 'MANUFACTURED', run: resubmitComponent }]
+              ).map(decision => (
+                <button key={decision.title} type="button" className="btn btn-secondary"
+                  disabled={!qualityRemarks.trim() || action.state === 'submitting' || search.state !== 'found'}
+                  onClick={() => openConfirm({
+                    title: decision.title, componentID: activeID, actor: actorLabel,
+                    fromStatus: componentStatus, toStatus: decision.status,
+                    fields: [{ label: 'Remarks', value: qualityRemarks.trim() }],
+                  }, () => action.execute(sig => decision.run(activeID, qualityRemarks.trim(), sig))
+                    .then(success => { if (success) { setQualityRemarks(''); handleSuccess(decision.title + ' successful'); } }))}>
+                  {decision.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Role Actions ── */}
       <div className="panel">
