@@ -531,17 +531,17 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
               <label className="form-label" htmlFor="quality-remarks">
                 {role === 'CERTIFIER' ? 'Inspection reason' : 'Corrective action'}
               </label>
-              <textarea id="quality-remarks" className="form-input" rows={3} maxLength={1000}
+              <textarea id="quality-remarks" className="form-input quality-remarks" rows={3} maxLength={1000} placeholder={role === 'CERTIFIER' ? 'Describe the inspection finding…' : 'Describe the corrective action…'}
                 value={qualityRemarks} onChange={e => setQualityRemarks(e.target.value)}
                 disabled={action.state === 'submitting'} />
             </div>
-            <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+            <div className="quality-actions" style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
               {(role === 'CERTIFIER'
                 ? [{ title: 'Request Revision', status: 'REVISION_REQUIRED', run: requestRevision },
                    { title: 'Reject Permanently', status: 'REJECTED', run: rejectComponent }]
                 : [{ title: 'Resubmit Component', status: 'MANUFACTURED', run: resubmitComponent }]
               ).map(decision => (
-                <button key={decision.title} type="button" className="btn btn-secondary"
+                <button key={decision.title} type="button" className={`btn btn-secondary quality-button ${decision.status === 'REJECTED' ? 'REJECTED' : 'REVISION_REQUIRED'}`}
                   disabled={!qualityRemarks.trim() || action.state === 'submitting' || search.state !== 'found'}
                   onClick={() => openConfirm({
                     title: decision.title, componentID: activeID, actor: actorLabel,
@@ -613,14 +613,14 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
             <div className="panel-body">
               {/* Success result */}
               {action.state === 'success' && action.result && (
-                <div className="tx-success" style={{ marginBottom: 'var(--space-5)' }} role="status">
+                <div className={`tx-success ${action.result.component.qualityDecision?.eventType ?? action.result.component.status}`} style={{ marginBottom: 'var(--space-5)' }} role="status">
                   <div className="tx-success-header">
                     <span aria-hidden="true">✓</span> Transaction Successful
                   </div>
                   <div className="tx-grid">
                     <div>
                       <div className="tx-field-label">Component</div>
-                      <div className="tx-field-value mono">{action.result.component.componentID}</div>
+                      <div className="tx-field-value mono">{action.result.component.displayComponentID || action.result.component.componentID}</div>
                     </div>
                     <div>
                       <div className="tx-field-label">New Status</div>
