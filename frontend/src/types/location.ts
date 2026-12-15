@@ -4,6 +4,7 @@ export interface LocationConfig {
   code: string;
   pincode: string;
   active: boolean;
+  archivedAt?: string;
   createdAt: string;
 }
 
