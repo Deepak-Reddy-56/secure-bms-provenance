@@ -334,6 +334,8 @@ function toOperationalComponentView(component) {
 
 function getOperationalCurrentHolder(component) {
   switch (component?.status) {
+    case 'REVISION_REQUIRED':
+    case 'REJECTED':
     case 'MANUFACTURED':
     case 'CERTIFIED':
       return component.manufacturer || 'Manufacturer';
@@ -465,6 +467,22 @@ function normalizeProvenanceHistory(history) {
         actor: 'Unknown',
       };
 
+      // Match the decision to this ledger transaction, not later snapshots
+      // that retain the latest quality decision.
+      const decision = data.qualityDecision;
+      if (decision && decision.txId === entry.txId &&
+          ['REVISION_REQUESTED', 'REVISION_RESUBMITTED', 'REJECTED'].includes(decision.eventType)) {
+        return {
+          ...base,
+          eventType: decision.eventType,
+          actor: decision.actor,
+          reason: decision.reason,
+          revisionNumber: decision.revisionNumber,
+          displayComponentID: data.displayComponentID,
+          location: data.location,
+        };
+      }
+
       switch (status) {
         case 'MANUFACTURED':
           return {
@@ -558,6 +576,17 @@ function toOperationalProvenanceEvent(event) {
   };
 
   switch (event.eventType) {
+    case 'REVISION_REQUESTED':
+    case 'REVISION_RESUBMITTED':
+    case 'REJECTED':
+      return {
+        ...base,
+        actor: event.eventType === 'REVISION_RESUBMITTED' ? 'Manufacturer' : 'Certifier',
+        reason: event.reason,
+        revisionNumber: event.revisionNumber,
+        displayComponentID: event.displayComponentID,
+        location: event.location,
+      };
     case 'MANUFACTURED':
       return {
         ...base,
