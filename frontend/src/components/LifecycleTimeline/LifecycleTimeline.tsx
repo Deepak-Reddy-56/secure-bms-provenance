@@ -7,6 +7,9 @@ interface LifecycleTimelineProps {
 }
 
 const STAGE_LABELS: Record<ProvenanceEventType, string> = {
+  REVISION_REQUESTED: 'Revision requested',
+  REVISION_RESUBMITTED: 'Revision resubmitted',
+  REJECTED: 'Rejected',
   MANUFACTURED: 'Manufactured',
   CERTIFIED:    'Certified',
   SHIPPED:      'Shipped',
@@ -16,6 +19,9 @@ const STAGE_LABELS: Record<ProvenanceEventType, string> = {
 };
 
 const STAGE_DESCRIPTIONS: Record<ProvenanceEventType, string> = {
+  REVISION_REQUESTED: 'Returned to manufacturer for correction',
+  REVISION_RESUBMITTED: 'Corrected component submitted for inspection',
+  REJECTED: 'Component permanently rejected by certifier',
   MANUFACTURED: 'Component registered on ledger',
   CERTIFIED:    'Quality compliance certified',
   SHIPPED:      'In transit to warehouse',
