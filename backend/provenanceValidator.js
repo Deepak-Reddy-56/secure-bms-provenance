@@ -31,26 +31,38 @@ function validateProvenance(history) {
     issues.push('No provenance events were returned from the ledger.');
   }
 
-  if (events.length !== EXPECTED_SEQUENCE.length) {
-    const missing = EXPECTED_SEQUENCE.filter(stage => !actualSequence.includes(stage));
-    if (missing.length > 0) {
-      issues.push('Missing lifecycle events: ' + missing.join(', ') + '.');
-    }
-    if (events.length > EXPECTED_SEQUENCE.length) {
-      issues.push('Unexpected additional lifecycle events were recorded.');
-    }
-  }
-
-  const compareLength = Math.min(actualSequence.length, EXPECTED_SEQUENCE.length);
-  for (let index = 0; index < compareLength; index += 1) {
-    if (actualSequence[index] !== EXPECTED_SEQUENCE[index]) {
-      issues.push(
-        'Lifecycle sequence mismatch at position ' +
-        (index + 1) + ': expected ' + EXPECTED_SEQUENCE[index] +
-        ', found ' + actualSequence[index] + '.'
-      );
+  // Quality cycles may repeat only between manufacture and certification.
+  let stageIndex = 0;
+  let revisionCount = 0;
+  let awaitingResubmission = false;
+  let rejected = false;
+  let sequenceValid = true;
+  const originalManufacturer = events[0]?.actor;
+  for (const event of events) {
+    const type = event?.eventType;
+    if (rejected) { sequenceValid = false; break; }
+    if (stageIndex === 1 && !awaitingResubmission && type === 'REVISION_REQUESTED') {
+      revisionCount++;
+      awaitingResubmission = true;
+      if (event.revisionNumber !== revisionCount) sequenceValid = false;
+    } else if (stageIndex === 1 && awaitingResubmission && type === 'REVISION_RESUBMITTED') {
+      awaitingResubmission = false;
+      if (event.revisionNumber !== revisionCount || event.actor !== originalManufacturer) sequenceValid = false;
+    } else if (stageIndex === 1 && !awaitingResubmission && type === 'REJECTED') {
+      rejected = true;
+      if (event.revisionNumber !== revisionCount) sequenceValid = false;
+    } else if (!awaitingResubmission && stageIndex < EXPECTED_SEQUENCE.length && type === EXPECTED_SEQUENCE[stageIndex]) {
+      stageIndex++;
+    } else {
+      sequenceValid = false;
       break;
     }
+  }
+  const requiredEventsPresent = rejected || EXPECTED_SEQUENCE.every(stage => actualSequence.includes(stage));
+  if (!sequenceValid) issues.push('Lifecycle sequence mismatch: invalid stage or quality decision.');
+  if (!requiredEventsPresent) {
+    const missing = EXPECTED_SEQUENCE.filter(stage => !actualSequence.includes(stage));
+    issues.push('Missing lifecycle events: ' + missing.join(', ') + '.');
   }
 
   for (let index = 1; index < events.length; index += 1) {
@@ -77,6 +89,14 @@ function validateProvenance(history) {
       issues.push('Event ' + eventNumber + ' (' + eventName + ') has a missing or invalid timestamp.');
     }
     switch (eventName) {
+      case 'REVISION_REQUESTED':
+      case 'REVISION_RESUBMITTED':
+      case 'REJECTED':
+        if (!hasValue(event?.reason) || !hasValue(event?.location) || !Number.isSafeInteger(event?.revisionNumber) || event.revisionNumber < 0) {
+          requiredDataComplete = false;
+          issues.push('Quality event is missing required decision information.');
+        }
+        break;
       case 'MANUFACTURED':
         if (!hasValue(event?.location)) {
           requiredDataComplete = false;
@@ -157,11 +177,6 @@ function validateProvenance(history) {
   });
 
   const uniqueIssues = [...new Set(issues)];
-  const sequenceValid =
-    actualSequence.length === EXPECTED_SEQUENCE.length &&
-    actualSequence.every((eventType, index) => eventType === EXPECTED_SEQUENCE[index]);
-  const requiredEventsPresent =
-    EXPECTED_SEQUENCE.every(stage => actualSequence.includes(stage));
   const actorDataComplete =
     events.every(event => hasValue(event?.actor));
   const timestampsValid =
@@ -171,6 +186,9 @@ function validateProvenance(history) {
       switch (event?.eventType) {
         case 'SHIPPED':
           return hasValue(event?.from) && hasValue(event?.to);
+        case 'REVISION_REQUESTED':
+        case 'REVISION_RESUBMITTED':
+        case 'REJECTED':
         case 'MANUFACTURED':
         case 'CERTIFIED':
         case 'RECEIVED':
@@ -214,7 +232,7 @@ function validateProvenance(history) {
     completedStages: EXPECTED_SEQUENCE.filter(stage => actualSequence.includes(stage)).length,
     issues: uniqueIssues,
     checks: {
-      sequenceValid,
+      sequenceValid: sequenceValid && requiredEventsPresent,
       requiredEventsPresent,
       actorDataComplete,
       timestampsValid,
