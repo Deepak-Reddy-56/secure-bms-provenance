@@ -126,6 +126,60 @@ function validateNewComponentID(componentID) {
     }
 }
 
+// Quality decisions are restricted to the pre-certification lifecycle.
+function requireQualityActor(ctx, role) {
+    if (ctx.clientIdentity.getAttributeValue('role') !== role) {
+        throw new Error('Unauthorized role.');
+    }
+    const actor = ctx.clientIdentity.getAttributeValue('hf.EnrollmentID');
+    if (!actor || actor === 'unknown') {
+        throw new Error('Enrollment identity is required.');
+    }
+    return actor;
+}
+
+function qualityReason(value) {
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > 1000) {
+        throw new Error('Quality remarks must contain 1 to 1000 characters.');
+    }
+    return value.trim();
+}
+
+async function readQualityComponent(ctx, componentID, expectedStatus) {
+    validateNewComponentID(componentID);
+    const bytes = await ctx.stub.getState(componentID);
+    if (!bytes || !bytes.length) {
+        throw new Error('Component not found.');
+    }
+    const component = JSON.parse(bytes.toString());
+    if (component.status !== expectedStatus) {
+        throw new Error('Invalid component status for quality operation.');
+    }
+    const count = component.revisionCount ?? 0;
+    if (!Number.isSafeInteger(count) || count < 0) {
+        throw new Error('Invalid revision count.');
+    }
+    return component;
+}
+
+async function recordQualityDecision(ctx, component, eventType, actor, reason) {
+    const count = component.revisionCount ?? 0;
+    component.revisionCount = count;
+    component.displayComponentID = component.componentID +
+        (count ? '-RE' + String(count).padStart(2, '0') : '') +
+        (component.status === 'REJECTED' ? '-R' : '');
+    // History snapshots retain each decision; no historical state is rewritten.
+    component.qualityDecision = {
+        eventType,
+        actor,
+        reason,
+        revisionNumber: count,
+        txId: ctx.stub.getTxID()
+    };
+    await ctx.stub.putState(component.componentID, Buffer.from(JSON.stringify(component)));
+    return JSON.stringify(component);
+}
+
 class BMSContract extends Contract {
 
     async CreateComponent(
@@ -179,6 +233,40 @@ class BMSContract extends Contract {
         );
 
         return JSON.stringify(component);
+    }
+
+    /** Return a manufactured component for corrective action. */
+    async RequestRevision(ctx, componentID, reason) {
+        const actor = requireQualityActor(ctx, 'certifier');
+        const remarks = qualityReason(reason);
+        const component = await readQualityComponent(ctx, componentID, 'MANUFACTURED');
+        if (!Number.isSafeInteger((component.revisionCount ?? 0) + 1)) {
+            throw new Error('Revision count exhausted.');
+        }
+        component.revisionCount = (component.revisionCount ?? 0) + 1;
+        component.status = 'REVISION_REQUIRED';
+        return recordQualityDecision(ctx, component, 'REVISION_REQUESTED', actor, remarks);
+    }
+
+    /** Permanently reject a component awaiting certification. */
+    async RejectComponent(ctx, componentID, reason) {
+        const actor = requireQualityActor(ctx, 'certifier');
+        const remarks = qualityReason(reason);
+        const component = await readQualityComponent(ctx, componentID, 'MANUFACTURED');
+        component.status = 'REJECTED';
+        return recordQualityDecision(ctx, component, 'REJECTED', actor, remarks);
+    }
+
+    /** Only the original manufacturer may submit corrective action. */
+    async ResubmitComponent(ctx, componentID, correctiveAction) {
+        const actor = requireQualityActor(ctx, 'manufacturer');
+        const remarks = qualityReason(correctiveAction);
+        const component = await readQualityComponent(ctx, componentID, 'REVISION_REQUIRED');
+        if (component.manufacturerActor !== actor) {
+            throw new Error('Only the original manufacturer may resubmit.');
+        }
+        component.status = 'MANUFACTURED';
+        return recordQualityDecision(ctx, component, 'REVISION_RESUBMITTED', actor, remarks);
     }
 
     async CertifyComponent(
