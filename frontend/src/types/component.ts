@@ -7,11 +7,16 @@ export interface Component {
   manufactureDate: string;
   location: string;
   status: ComponentStatus;
+  displayComponentID?: string;
+  revisionCount?: number;
+  qualityDecision?: { eventType: string; reason: string; revisionNumber: number };
 }
 
 /** Full Day 2 lifecycle status union */
 export type ComponentStatus =
   | 'MANUFACTURED'
+  | 'REVISION_REQUIRED'
+  | 'REJECTED'
   | 'CERTIFIED'
   | 'SHIPPED'
   | 'RECEIVED'
