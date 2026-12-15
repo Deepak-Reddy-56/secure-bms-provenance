@@ -42,11 +42,40 @@ test('accepts a complete ordered provenance history', () => {
   assert.equal(result.completedStages, 6);
 });
 
-test('rejects an incomplete provenance history', () => {
-  const result = validateProvenance(validHistory.slice(0, 4));
+test('every correctly recorded nonterminal stage is incomplete, not invalid', () => {
+  for (let count = 1; count < validHistory.length; count++) {
+    const result = validateProvenance(validHistory.slice(0, count));
+    assert.equal(result.valid, false);
+    assert.equal(result.status, 'PROVENANCE INCOMPLETE');
+    assert.equal(result.condition, 'INCOMPLETE');
+    assert.equal(result.checks.sequenceValid, true);
+    assert.equal(result.checks.requiredEventsPresent, false);
+    assert.deepEqual(result.issues, []);
+    assert.deepEqual(result.pendingStages, validHistory.slice(count).map(item => item.eventType));
+  }
+});
+
+test('missing history is unavailable rather than a valid or incomplete lifecycle', () => {
+  const result = validateProvenance([]);
+  assert.equal(result.status, 'PROVENANCE UNAVAILABLE');
   assert.equal(result.valid, false);
-  assert.equal(result.checks.requiredEventsPresent, false);
-  assert.match(result.issues[0], /Missing lifecycle events/);
+  assert.equal(result.checks.sequenceValid, false);
+});
+
+test('skipped earlier stages are invalid even when future stages remain', () => {
+  const result = validateProvenance([event('MANUFACTURED'), event('SHIPPED')]);
+  assert.equal(result.status, 'PROVENANCE INVALID');
+  assert.equal(result.condition, 'INCONSISTENT');
+  assert.equal(result.checks.sequenceValid, false);
+});
+
+test('nonchronological partial history is invalid', () => {
+  const result = validateProvenance([
+    event('MANUFACTURED'),
+    event('CERTIFIED', { timestamp: '2026-09-29T10:00:00.000Z' }),
+  ]);
+  assert.equal(result.status, 'PROVENANCE INVALID');
+  assert.equal(result.checks.timestampsValid, false);
 });
 
 test('rejects an out-of-order provenance history', () => {
@@ -81,8 +110,9 @@ test('rejects missing actor, timestamp and location data', () => {
 test('classifies missing lifecycle data as incomplete provenance', () => {
   const result = validateProvenance(validHistory.slice(0, 3));
   assert.equal(result.condition, 'INCOMPLETE');
-  assert.equal(result.warning?.title, 'Incomplete provenance');
-  assert.match(result.warning?.message || '', /Required lifecycle events/);
+  assert.equal(result.status, 'PROVENANCE INCOMPLETE');
+  assert.equal(result.warning?.title, 'Lifecycle in progress');
+  assert.match(result.message, /Awaiting warehouse receipt/);
 });
 
 test('classifies an unexpected event order as provenance inconsistency', () => {
@@ -98,14 +128,15 @@ test('classifies an unexpected event order as provenance inconsistency', () => {
   assert.equal(result.warning?.title, 'Provenance inconsistency detected');
 });
 
-test('classifies missing required provenance fields as incomplete provenance', () => {
+test('classifies missing required fields of a recorded event as invalid provenance', () => {
   const result = validateProvenance(
     validHistory.map((item, index) =>
       index === 1 ? event('CERTIFIED', { complianceReference: '' }) : item
     )
   );
-  assert.equal(result.condition, 'INCOMPLETE');
-  assert.equal(result.warning?.title, 'Incomplete provenance');
+  assert.equal(result.status, 'PROVENANCE INVALID');
+  assert.equal(result.condition, 'INCONSISTENT');
+  assert.equal(result.warning?.title, 'Provenance inconsistency detected');
 });
 
 function quality(type, revisionNumber, overrides = {}) {
@@ -161,4 +192,25 @@ test('pending revision remains incomplete rather than approved', () => {
   const result = validateProvenance([validHistory[0], quality('REVISION_REQUESTED', 1)]);
   assert.equal(result.valid, false);
   assert.equal(result.condition, 'INCOMPLETE');
+  assert.equal(result.status, 'PROVENANCE INCOMPLETE');
+  assert.equal(result.checks.sequenceValid, true);
+  assert.deepEqual(result.issues, []);
+});
+
+test('resubmitted component remains incomplete while awaiting certification', () => {
+  const result = validateProvenance([
+    validHistory[0], quality('REVISION_REQUESTED', 1),
+    quality('REVISION_RESUBMITTED', 1),
+  ]);
+  assert.equal(result.status, 'PROVENANCE INCOMPLETE');
+  assert.equal(result.checks.sequenceValid, true);
+  assert.equal(result.pendingStages[0], 'CERTIFIED');
+});
+
+test('terminal rejection is valid provenance, not approval to continue', () => {
+  const result = validateProvenance([validHistory[0], quality('REJECTED', 0)]);
+  assert.equal(result.status, 'PROVENANCE VALID');
+  assert.equal(result.checks.requiredEventsPresent, true);
+  assert.deepEqual(result.pendingStages, []);
+  assert.match(result.message, /rejection is correctly recorded/);
 });

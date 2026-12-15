@@ -36,7 +36,7 @@ function validateProvenance(history) {
   let revisionCount = 0;
   let awaitingResubmission = false;
   let rejected = false;
-  let sequenceValid = true;
+  let sequenceValid = events.length > 0;
   const originalManufacturer = events[0]?.actor;
   for (const event of events) {
     const type = event?.eventType;
@@ -58,17 +58,23 @@ function validateProvenance(history) {
       break;
     }
   }
-  const requiredEventsPresent = rejected || EXPECTED_SEQUENCE.every(stage => actualSequence.includes(stage));
-  if (!sequenceValid) issues.push('Lifecycle sequence mismatch: invalid stage or quality decision.');
-  if (!requiredEventsPresent) {
-    const missing = EXPECTED_SEQUENCE.filter(stage => !actualSequence.includes(stage));
-    issues.push('Missing lifecycle events: ' + missing.join(', ') + '.');
+  // A correct prefix is still progressing, not a failed consistency check.
+  // A permanent rejection is a legitimate terminal outcome.
+  const requiredEventsPresent = sequenceValid &&
+    (rejected || stageIndex === EXPECTED_SEQUENCE.length);
+  if (!sequenceValid && events.length > 0) {
+    issues.push('Lifecycle sequence mismatch: invalid stage or quality decision.');
   }
+  const pendingStages = sequenceValid && !rejected
+    ? EXPECTED_SEQUENCE.slice(stageIndex)
+    : [];
 
+  let chronological = true;
   for (let index = 1; index < events.length; index += 1) {
     const previous = new Date(events[index - 1]?.timestamp).getTime();
     const current = new Date(events[index]?.timestamp).getTime();
     if (Number.isFinite(previous) && Number.isFinite(current) && current < previous) {
+      chronological = false;
       issues.push(
         'Event timestamps are not chronological between events ' +
         index + ' and ' + (index + 1) + '.'
@@ -178,11 +184,11 @@ function validateProvenance(history) {
 
   const uniqueIssues = [...new Set(issues)];
   const actorDataComplete =
-    events.every(event => hasValue(event?.actor));
+    events.length > 0 && events.every(event => hasValue(event?.actor));
   const timestampsValid =
-    events.every(event => validTimestamp(event?.timestamp));
+    events.length > 0 && chronological && events.every(event => validTimestamp(event?.timestamp));
   const locationsComplete =
-    events.every(event => {
+    events.length > 0 && events.every(event => {
       switch (event?.eventType) {
         case 'SHIPPED':
           return hasValue(event?.from) && hasValue(event?.to);
@@ -200,39 +206,60 @@ function validateProvenance(history) {
       }
     });
 
-  const valid = uniqueIssues.length === 0;
-  const condition = valid
-    ? 'VALID'
-    : (!requiredEventsPresent || !requiredDataComplete)
-      ? 'INCOMPLETE'
-      : 'INCONSISTENT';
+  const condition = events.length === 0
+    ? 'UNAVAILABLE'
+    : uniqueIssues.length > 0
+      ? 'INCONSISTENT'
+      : requiredEventsPresent
+        ? 'VALID'
+        : 'INCOMPLETE';
 
-  const warning = valid
-    ? null
+  const valid = condition === 'VALID';
+  const statusByCondition = {
+    VALID: 'PROVENANCE VALID',
+    INCOMPLETE: 'PROVENANCE INCOMPLETE',
+    INCONSISTENT: 'PROVENANCE INVALID',
+    UNAVAILABLE: 'PROVENANCE UNAVAILABLE',
+  };
+  const stageLabels = {
+    MANUFACTURED: 'manufacture',
+    CERTIFIED: 'certification',
+    SHIPPED: 'shipment',
+    RECEIVED: 'warehouse receipt',
+    TRANSFERRED: 'custody transfer',
+    ASSEMBLED: 'assembly',
+  };
+  const messages = {
+    VALID: rejected
+      ? 'The rejection is correctly recorded. No further lifecycle stages are required.'
+      : 'All required lifecycle events are present and in the expected sequence.',
+    INCOMPLETE: awaitingResubmission
+      ? 'Recorded events are consistent. Awaiting manufacturer resubmission.'
+      : 'Recorded events are consistent. Awaiting ' + (stageLabels[pendingStages[0]] || 'the next lifecycle stage') + '.',
+    INCONSISTENT: requiredDataComplete
+      ? 'Recorded lifecycle events failed consistency checks.'
+      : 'Recorded lifecycle events contain missing or invalid required information.',
+    UNAVAILABLE: 'No provenance events were returned from the ledger.',
+  };
+  const warning = condition === 'INCONSISTENT'
+    ? { title: 'Provenance inconsistency detected', message: messages[condition] }
     : condition === 'INCOMPLETE'
-      ? {
-          title: 'Incomplete provenance',
-          message: 'Required lifecycle events or provenance information are missing.',
-        }
-      : {
-          title: 'Provenance inconsistency detected',
-          message: 'The recorded lifecycle events do not follow the expected sequence.',
-        };
+      ? { title: 'Lifecycle in progress', message: messages[condition] }
+      : null;
 
   return {
     valid,
-    status: valid ? 'PROVENANCE VALID' : 'PROVENANCE INVALID',
-    message: valid
-      ? 'All required lifecycle events are present and in the expected sequence.'
-      : 'Provenance consistency checks failed.',
+    status: statusByCondition[condition],
+    message: messages[condition],
     condition,
     warning,
+    pendingStages,
     expectedSequence: [...EXPECTED_SEQUENCE],
     actualSequence,
     completedStages: EXPECTED_SEQUENCE.filter(stage => actualSequence.includes(stage)).length,
     issues: uniqueIssues,
     checks: {
-      sequenceValid: sequenceValid && requiredEventsPresent,
+      sequenceValid,
       requiredEventsPresent,
       actorDataComplete,
       timestampsValid,

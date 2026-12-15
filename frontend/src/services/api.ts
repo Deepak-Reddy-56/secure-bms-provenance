@@ -39,7 +39,9 @@ async function request<T>(
 
   try {
     response = await fetch(url, fetchOptions);
-  } catch {
+  } catch (error) {
+    // Aborted searches are intentional, not network failures.
+    if (signal?.aborted) throw error;
     throw new ApiError(
       'Unable to communicate with the provenance service. Please check the network connection and try again.',
       0

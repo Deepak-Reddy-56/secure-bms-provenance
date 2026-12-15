@@ -1807,3 +1807,20 @@ code, .mono {
 .prov-event.REJECTED:hover .prov-event-content { background: #fbdada; }
 .quality-button:not(:disabled):hover { filter: brightness(.96); }
 .prov-event-content { min-width: 0; overflow-wrap: anywhere; }
+
+/* Shared provenance outcome: lifecycle state and evidence validity are separate. */
+.provenance-status-badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.provenance-status-badge.valid { background: var(--success-bg); color: var(--success-text); }
+.provenance-status-badge.incomplete { background: var(--warning-bg); color: var(--warning-text); }
+.provenance-status-badge.invalid { background: var(--error-bg); color: var(--error-text); }
+.provenance-status-badge.unavailable { background: var(--bg-ui); color: var(--text-secondary); }

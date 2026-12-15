@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { ApiError } from '../types/api';
 import type { ActionState, LifecycleActionResult } from '../types/component';
 import type { ProvenanceEvent } from '../types/provenance';
@@ -87,8 +87,9 @@ export function useProvenanceHistory(routeBase = '/api/components'): UseProvenan
   const abortRef = useRef<AbortController | null>(null);
 
   const fetch = useCallback(async (componentID: string) => {
-    if (abortRef.current) abortRef.current.abort();
-    abortRef.current = new AbortController();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     setLoading(true);
     setErrorMessage(null);
@@ -97,11 +98,14 @@ export function useProvenanceHistory(routeBase = '/api/components'): UseProvenan
     try {
       const history = await getComponentHistory(
         componentID,
-        abortRef.current.signal,
+        controller.signal,
         routeBase
       );
+      if (controller.signal.aborted || abortRef.current !== controller) return;
       setEvents(history);
+      setErrorMessage(null);
     } catch (err) {
+      if (controller.signal.aborted || abortRef.current !== controller) return;
       if (err instanceof Error && err.name === 'AbortError') return;
       if (err instanceof ApiError) {
         setErrorMessage(humanizeError(err));
@@ -109,16 +113,21 @@ export function useProvenanceHistory(routeBase = '/api/components'): UseProvenan
         setErrorMessage('Failed to retrieve provenance history.');
       }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller && !controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [routeBase]);
 
   const clear = useCallback(() => {
-    if (abortRef.current) abortRef.current.abort();
+    abortRef.current?.abort();
+    abortRef.current = null;
     setEvents([]);
     setErrorMessage(null);
     setLoading(false);
   }, []);
+
+  useEffect(() => () => abortRef.current?.abort(), [routeBase]);
 
   return { events, loading, errorMessage, fetch, clear };
 }

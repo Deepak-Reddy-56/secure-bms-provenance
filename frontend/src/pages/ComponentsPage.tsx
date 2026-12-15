@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { ProvenanceStatusBadge } from '../components/StatusBadge/ProvenanceStatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS, ROLE_PERMISSIONS } from '../types/identity';
 import { useToast } from '../context/ToastContext';
@@ -447,7 +448,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                 },
                 {
                   label: 'Provenance Status',
-                  value: search.verification.provenanceStatus,
+                  value: <ProvenanceStatusBadge status={search.verification.provenanceStatus} />,
                 },
                 {
                   label: 'ID Format',

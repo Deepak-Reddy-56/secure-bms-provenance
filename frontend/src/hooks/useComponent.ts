@@ -87,8 +87,9 @@ export function useComponentSearch(): UseComponentSearchReturn {
   const abortRef = useRef<AbortController | null>(null);
 
   const search = useCallback(async (componentID: string) => {
-    if (abortRef.current) abortRef.current.abort();
-    abortRef.current = new AbortController();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     setState('searching');
     setErrorMessage(null);
@@ -96,7 +97,8 @@ export function useComponentSearch(): UseComponentSearchReturn {
     setVerification(null);
 
     try {
-      const result = await verifyComponent(componentID, abortRef.current.signal);
+      const result = await verifyComponent(componentID, controller.signal);
+      if (controller.signal.aborted || abortRef.current !== controller) return;
       setVerification(result);
 
       if (result.verified && result.component) {
@@ -111,6 +113,7 @@ export function useComponentSearch(): UseComponentSearchReturn {
         );
       }
     } catch (err) {
+      if (controller.signal.aborted || abortRef.current !== controller) return;
       if (err instanceof ApiError) {
         if (err.isNotFound) {
           setState('not_found');
@@ -128,12 +131,15 @@ export function useComponentSearch(): UseComponentSearchReturn {
   }, []);
 
   const clear = useCallback(() => {
-    if (abortRef.current) abortRef.current.abort();
+    abortRef.current?.abort();
+    abortRef.current = null;
     setState('idle');
     setComponent(null);
     setVerification(null);
     setErrorMessage(null);
   }, []);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   return { state, component, verification, errorMessage, search, clear };
 }

@@ -75,7 +75,13 @@ export interface AssembledEvent extends ProvenanceEventBase {
   locationPincode?: string;
 }
 
-export type ProvenanceCondition = 'VALID' | 'INCOMPLETE' | 'INCONSISTENT';
+export type ProvenanceCondition = 'VALID' | 'INCOMPLETE' | 'INCONSISTENT' | 'UNAVAILABLE';
+
+export type ProvenanceStatus =
+  | 'PROVENANCE VALID'
+  | 'PROVENANCE INCOMPLETE'
+  | 'PROVENANCE INVALID'
+  | 'PROVENANCE UNAVAILABLE';
 
 export interface ProvenanceWarning {
   title: string;
@@ -85,13 +91,14 @@ export interface ProvenanceWarning {
 export interface ProvenanceValidationResult {
   componentID: string;
   valid: boolean;
-  status: 'PROVENANCE VALID' | 'PROVENANCE INVALID';
+  status: ProvenanceStatus;
   message: string;
   condition: ProvenanceCondition;
   warning: ProvenanceWarning | null;
   expectedSequence: string[];
   actualSequence: string[];
   completedStages: number;
+  pendingStages: string[];
   issues: string[];
   checks: {
     sequenceValid: boolean;

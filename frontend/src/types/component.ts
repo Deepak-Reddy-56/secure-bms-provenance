@@ -1,4 +1,5 @@
 // Component domain types for the BMS Provenance system
+import type { ProvenanceStatus, ProvenanceCondition } from './provenance';
 
 export interface Component {
   componentID: string;
@@ -54,15 +55,8 @@ export interface ComponentVerificationResult {
   currentHolder: string | null;
   provenanceAvailable: boolean;
   provenanceEventCount: number;
-  provenanceStatus:
-    | 'PROVENANCE VALID'
-    | 'PROVENANCE INVALID'
-    | 'PROVENANCE UNAVAILABLE';
-  provenanceCondition:
-    | 'VALID'
-    | 'INCOMPLETE'
-    | 'INCONSISTENT'
-    | 'UNAVAILABLE';
+  provenanceStatus: ProvenanceStatus;
+  provenanceCondition: ProvenanceCondition;
 }
 
 // ── Day 2 lifecycle action payloads ─────────────────────────

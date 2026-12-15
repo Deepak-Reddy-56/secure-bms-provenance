@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ProvenanceStatusBadge } from '../components/StatusBadge/ProvenanceStatusBadge';
 import { useComponentSearch } from '../hooks/useComponent';
 import type { ComponentStatus } from '../types/component';
 
@@ -106,6 +107,11 @@ export function LifecyclePage() {
               <div>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xl)', fontWeight: 600 }}>{component.displayComponentID || component.componentID}</div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginTop: 4 }}>{component.componentType}</div>
+                {search.verification && (
+                  <div style={{ marginTop: 'var(--space-2)' }}>
+                    <ProvenanceStatusBadge status={search.verification.provenanceStatus} />
+                  </div>
+                )}
               </div>
               <span className={`status-badge ${component.status}`}>
                 <span className={`status-dot ${component.status}`} />

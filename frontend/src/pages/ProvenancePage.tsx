@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ProvenanceStatusBadge } from '../components/StatusBadge/ProvenanceStatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { useProvenanceHistory } from '../hooks/useLifecycleAction';
 import type { ProvenanceEvent, ProvenanceValidationResult } from '../types/provenance';
@@ -125,45 +126,63 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
     role === 'AUDITOR' ? '/api/auditor/components' : '/api/components'
   );
 
-  useEffect(() => {
-    const componentID = initialComponentID.trim();
+  const validationRequest = useRef<AbortController | null>(null);
 
-    if (!componentID) {
-      return;
-    }
-
-    setSearchInput(componentID);
-    setLoadedID(componentID);
+  const resetValidation = useCallback(() => {
+    validationRequest.current?.abort();
+    validationRequest.current = null;
     setValidation(null);
     setValidationError('');
     setValidationLoading(false);
+  }, []);
+
+  useEffect(() => {
+    const componentID = initialComponentID.trim();
+    if (!componentID) return;
+    setSearchInput(componentID);
+    setLoadedID(componentID);
+    resetValidation();
     void history.fetch(componentID);
-  }, [initialComponentID, history.fetch]);
+  }, [initialComponentID, history.fetch, resetValidation]);
+
+  useEffect(() => () => validationRequest.current?.abort(), []);
 
   const handleLoad = () => {
-    if (!searchInput.trim()) return;
+    if (!searchInput.trim() || history.loading) return;
+    resetValidation();
     setLoadedID(searchInput.trim());
-    setValidation(null);
-    setValidationError('');
-    history.fetch(searchInput.trim());
+    void history.fetch(searchInput.trim());
+  };
+
+  const handleClear = () => {
+    resetValidation();
+    setLoadedID('');
+    history.clear();
   };
 
   const handleValidate = async () => {
-    if (!loadedID || history.events.length === 0) return;
+    if (!loadedID || history.loading || history.errorMessage || validationLoading) return;
 
+    validationRequest.current?.abort();
+    const controller = new AbortController();
+    validationRequest.current = controller;
+    setValidation(null);
     setValidationLoading(true);
     setValidationError('');
 
     try {
-      setValidation(await validateComponentProvenance(loadedID));
+      const result = await validateComponentProvenance(loadedID, controller.signal);
+      if (controller.signal.aborted || validationRequest.current !== controller) return;
+      setValidation(result);
     } catch (err) {
+      if (controller.signal.aborted || validationRequest.current !== controller) return;
       setValidationError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to validate provenance.'
+        err instanceof Error ? err.message : 'Unable to validate provenance.'
       );
     } finally {
-      setValidationLoading(false);
+      if (validationRequest.current === controller && !controller.signal.aborted) {
+        setValidationLoading(false);
+      }
     }
   };
 
@@ -188,13 +207,13 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
           onClick={handleLoad} id="btn-load-provenance">
           {history.loading ? <><span className="spinner spinner-sm spinner-white" /> Loading…</> : 'Load History'}
         </button>
-        {history.events.length > 0 && (
-          <button className="btn btn-ghost" style={{ height: 40, marginTop: 20 }} onClick={history.clear}>Clear</button>
+        {loadedID && (
+          <button className="btn btn-ghost" style={{ height: 40, marginTop: 20 }} onClick={handleClear}>Clear</button>
         )}
       </div>
 
       {/* Provenance consistency validation */}
-      {loadedID && history.events.length > 0 && (
+      {loadedID && !history.loading && !history.errorMessage && (
         <div className="panel" style={{ marginBottom: 'var(--space-6)' }}>
           <div className="panel-header">
             <div>
@@ -210,7 +229,7 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
             <button
               className="btn btn-primary btn-sm"
               onClick={() => void handleValidate()}
-              disabled={validationLoading}
+              disabled={validationLoading || history.loading}
               id="btn-validate-provenance"
             >
               {validationLoading ? 'Validating…' : 'Validate Provenance'}
@@ -239,13 +258,13 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
               }}>
                 <div className="kpi-card">
                   <span className="kpi-label">Result</span>
-                  <span className="kpi-value">{validation.status}</span>
+                  <ProvenanceStatusBadge status={validation.status} />
                   <span className="kpi-sub">{validation.message}</span>
                 </div>
                 <div className="kpi-card">
                   <span className="kpi-label">Lifecycle Sequence</span>
                   <span className="kpi-value">
-                    {validation.checks.sequenceValid ? 'Valid' : 'Invalid'}
+                    {validation.condition === 'UNAVAILABLE' ? 'Unavailable' : validation.checks.sequenceValid ? 'Consistent' : 'Inconsistent'}
                   </span>
                   <span className="kpi-sub">
                     {validation.actualSequence.join(' → ') || 'No events'}
@@ -254,7 +273,7 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
                 <div className="kpi-card">
                   <span className="kpi-label">Required Events</span>
                   <span className="kpi-value">
-                    {validation.checks.requiredEventsPresent ? 'Complete' : 'Incomplete'}
+                    {validation.condition === 'UNAVAILABLE' ? 'Unavailable' : validation.checks.requiredEventsPresent ? 'Complete' : 'Incomplete'}
                   </span>
                   <span className="kpi-sub">
                     {validation.valid && validation.actualSequence.includes('REJECTED') ? 'Terminal rejection recorded; downstream stages not required' : `${validation.completedStages} / ${validation.expectedSequence.length} stages present`}
@@ -288,8 +307,8 @@ export function ProvenancePage({ initialComponentID = '' }: ProvenancePageProps)
 
               {!validation.valid && validation.warning && (
                 <div style={{ marginTop: 'var(--space-4)' }}>
-                  <div className="alert alert-warning" role="alert">
-                    <span className="alert-icon">!</span>
+                  <div className={`alert ${validation.condition === 'INCONSISTENT' ? 'alert-error' : 'alert-warning'}`} role={validation.condition === 'INCONSISTENT' ? 'alert' : 'status'}>
+                    <span className="alert-icon">{validation.condition === 'INCONSISTENT' ? '✕' : '◷'}</span>
                     <div className="alert-body">
                       <div className="alert-title">{validation.warning.title}</div>
                       <div className="alert-message">{validation.warning.message}</div>
