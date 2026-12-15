@@ -103,18 +103,19 @@ export async function receiveComponent(
 }
 
 export interface OperationalAssembler {
+  id: string;
   name: string;
 }
 
-export async function getActiveAssembler(
+export async function getActiveAssemblers(
   signal?: AbortSignal
-): Promise<OperationalAssembler | null> {
-  const response = await api.get<{ assembler: OperationalAssembler | null }>(
-    '/api/warehouse/assembler',
+): Promise<OperationalAssembler[]> {
+  const response = await api.get<{ assemblers: OperationalAssembler[] }>(
+    '/api/warehouse/assemblers',
     signal
   );
 
-  return response.assembler;
+  return response.assemblers;
 }
 
 /**

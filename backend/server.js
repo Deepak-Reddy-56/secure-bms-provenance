@@ -37,6 +37,7 @@ const {
   VALID_ROLES,
   findUserById,
   listUsers,
+  setAssemblerCompanyName,
 } = require('./userStore');
 
 const {
@@ -322,6 +323,9 @@ function toOperationalComponentView(component) {
     manufactureDate: component.manufactureDate,
     location: component.location,
     status: component.status,
+    shipmentDestination: component.to,
+    receivedLocation: component.receivedLocation,
+    custodyLocation: component.custodyLocation,
     displayComponentID: component.displayComponentID || component.componentID,
     revisionCount: component.revisionCount ?? 0,
     qualityDecision: component.qualityDecision ? {
@@ -351,20 +355,10 @@ function getOperationalCurrentHolder(component) {
   }
 }
 
-async function getActiveAssembler() {
-  const assembler = (await listUsers()).find(
-    user => user.role === 'ASSEMBLER' && user.active
-  );
-
-  if (!assembler) {
-    return null;
-  }
-
-  return {
-    id: assembler.id,
-    name: assembler.name,
-    fabricIdentity: assembler.fabricIdentity,
-  };
+async function getActiveAssemblers() {
+  return (await listUsers())
+    .filter(user => user.role === 'ASSEMBLER' && user.active && user.fabricIdentity && user.name?.trim())
+    .map(user => ({ id: user.id, name: user.name.trim(), fabricIdentity: user.fabricIdentity }));
 }
 
 async function getComponentTypeFromComponentId(componentID) {
@@ -1005,7 +999,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         const match = pathname.match(
-          /^\/api\/admin\/users\/([^/]+)(?:\/(role|status))?$/
+          /^\/api\/admin\/users\/([^/]+)(?:\/(role|status|company-name))?$/
         );
 
         if (!match) {
@@ -1032,6 +1026,13 @@ const server = http.createServer(async (req, res) => {
           const body = await parseJsonBody(req);
           const user = await changeUserRole(userId, body.role);
 
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ user }));
+        }
+
+        if (req.method === 'PUT' && action === 'company-name') {
+          const body = await parseJsonBody(req);
+          const user = await setAssemblerCompanyName(userId, body.name);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ user }));
         }
@@ -1073,6 +1074,7 @@ const server = http.createServer(async (req, res) => {
           code = 404;
         } else if (
           msg.includes('Email is required') ||
+          msg.includes('Assembler company name is required') ||
           msg.includes('Active status must be boolean')
         ) {
           code = 400;
@@ -1266,7 +1268,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ── Warehouse assembler assignment catalog ───────────────────────────
-    if (req.method === 'GET' && pathname === '/api/warehouse/assembler') {
+    if (req.method === 'GET' && pathname === '/api/warehouse/assemblers') {
       if (!hasRole(session, 'WAREHOUSE')) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({
@@ -1275,10 +1277,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       try {
-        const assembler = await getActiveAssembler();
+        const assemblers = await getActiveAssemblers();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({
-          assembler: assembler ? { name: assembler.name } : null,
+          assemblers: assemblers.map(({id, name}) => ({id, name})),
         }));
       } catch (err) {
         console.error('Assembler assignment read failed:', err.message);
@@ -1860,11 +1862,21 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
 
       try {
+        const existing = await getComponentFromLedger(id, identity);
+        if (existing.status !== 'SHIPPED') {
+          throw createRequestError(409, 'Component cannot be received. Current status: ' + existing.status);
+        }
+        if (typeof existing.to !== 'string' || !existing.to.trim() || existing.to.trim().toLowerCase() === 'unknown') {
+          throw createRequestError(409, 'Shipment destination is not recorded.');
+        }
+        if (body.location !== undefined && body.location !== existing.to) {
+          throw createRequestError(409, 'Receiving location must match the recorded shipment destination.');
+        }
         const { output } = await invokeChaincode(
           'ReceiveComponent',
           [
             id,
-            body.location,
+            existing.to,
             body.receivedDate
           ],
           identity
@@ -1923,22 +1935,10 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
 
       try {
-        const assembler = await getActiveAssembler();
-
+        const assemblers = await getActiveAssemblers();
+        const assembler = assemblers.find(item => item.id === body.assemblerId);
         if (!assembler) {
-          throw new Error(
-            'No active assembler is configured. Ask the administrator to configure the assembler.'
-          );
-        }
-
-        const location = await getLocation(body.locationId, {
-          includeInactive: false,
-        });
-
-        if (!location) {
-          throw new Error(
-            'A valid active transfer location must be selected.'
-          );
+          throw createRequestError(409, 'Select an active registered assembler company.');
         }
 
         if (!body.transferDate) {
@@ -1948,15 +1948,32 @@ const server = http.createServer(async (req, res) => {
         const existingComponent = await getComponentFromLedger(id, identity);
 
         if (existingComponent?.status === 'ASSEMBLED') {
-          throw new Error(
+          throw createRequestError(409,
             `Component already assembled at ${existingComponent.assemblyLocation || existingComponent.location || 'the recorded assembly location'}.`
           );
         }
 
         if (existingComponent?.status === 'TRANSFERRED') {
-          throw new Error(
+          throw createRequestError(409,
             `Custody has already been transferred to ${existingComponent.custodyTo || assembler.fabricIdentity}.`
           );
+        }
+
+        if (existingComponent.status !== 'RECEIVED') {
+          throw createRequestError(409, 'Component cannot be transferred. Current status: ' + existingComponent.status);
+        }
+        if (!existingComponent.warehouse || existingComponent.warehouse !== identity) {
+          throw createRequestError(403, 'Only the warehouse recorded at receipt can transfer custody.');
+        }
+        const transferLocation = existingComponent.receivedLocation;
+        if (typeof transferLocation !== 'string' || !transferLocation.trim() || transferLocation.trim().toLowerCase() === 'unknown' || transferLocation !== existingComponent.to) {
+          throw createRequestError(409, 'Warehouse receipt location must match the recorded shipment destination.');
+        }
+        if (body.locationId !== undefined) {
+          const requestedLocation = await getLocation(body.locationId, { includeInactive: false });
+          if (!requestedLocation || requestedLocation.name !== transferLocation) {
+            throw createRequestError(409, 'Transfer location must match the recorded warehouse receipt.');
+          }
         }
 
         const { output } = await invokeChaincode(
@@ -1964,7 +1981,7 @@ const server = http.createServer(async (req, res) => {
           [
             id,
             assembler.fabricIdentity,
-            location.name,
+            transferLocation,
             body.transferDate
           ],
           identity
@@ -2026,16 +2043,6 @@ const server = http.createServer(async (req, res) => {
       const body = await parseJsonBody(req);
 
       try {
-        const location = await getLocation(body.locationId, {
-          includeInactive: false,
-        });
-
-        if (!location) {
-          throw new Error(
-            'A valid active assembly location must be selected.'
-          );
-        }
-
         const assemblyID = buildAssemblyId(id);
         const existingComponent = await getComponentFromLedger(id, identity);
 
@@ -2051,10 +2058,21 @@ const server = http.createServer(async (req, res) => {
           );
         }
 
-        if (existingComponent.custodyTo && existingComponent.custodyTo !== identity) {
+        if (existingComponent.custodyTo !== identity) {
           throw new Error(
             'Only the assembler recorded in the custody transfer can assemble this component.'
           );
+        }
+
+        const assemblyLocation = existingComponent.custodyLocation;
+        if (typeof assemblyLocation !== 'string' || !assemblyLocation.trim() || assemblyLocation.trim().toLowerCase() === 'unknown') {
+          throw createRequestError(409, 'Assembly location is not recorded in the custody transfer.');
+        }
+        if (body.locationId !== undefined) {
+          const requestedLocation = await getLocation(body.locationId, { includeInactive: false });
+          if (!requestedLocation || requestedLocation.name !== assemblyLocation) {
+            throw createRequestError(409, 'Assembly location must match the recorded custody transfer.');
+          }
         }
 
         const { output } = await invokeChaincode(
@@ -2062,7 +2080,7 @@ const server = http.createServer(async (req, res) => {
           [
             id,
             assemblyID,
-            location.name
+            assemblyLocation
           ],
           identity
         );

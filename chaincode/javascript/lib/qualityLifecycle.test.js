@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 const BMSContract = require('./bmsContract');
 
 const id = 'BMS-MOTH-01151226001';
-function fixture() {
+function fixture(seed = {}) {
     const contract = new BMSContract();
-    let state = { componentID: id, status: 'MANUFACTURED', manufacturerActor: 'manufacturer1' };
+    let state = { componentID: id, status: 'MANUFACTURED', manufacturerActor: 'manufacturer1', ...seed };
     let writes = 0;
     function context(role, actor = role + '1') {
         return {
@@ -77,4 +77,46 @@ test('unrevised rejection uses only R suffix', async () => {
     await f.contract.RejectComponent(f.context('certifier'), id, 'Failed inspection');
     assert.equal(f.state().displayComponentID, id + '-R');
     assert.equal(f.state().revisionCount, 0);
+});
+
+test('warehouse receipt must use shipment destination, with location metadata inherited', async () => {
+    const f = fixture({ status: 'SHIPPED', to: 'Mysuru', toCode: 'MYS', toPincode: '570001' });
+    const w = f.context('warehouse');
+    await assert.rejects(f.contract.ReceiveComponent(w, id, 'Bengaluru', '2026-12-15'), /shipment destination/);
+    assert.equal(f.writes(), 0);
+    await f.contract.ReceiveComponent(w, id, 'Mysuru', '2026-12-15');
+    assert.equal(f.state().receivedLocation, 'Mysuru');
+    assert.equal(f.state().receivedLocationCode, 'MYS');
+    assert.equal(f.state().receivedLocationPincode, '570001');
+});
+
+test('custody transfer is tied to the actual receiving warehouse and receipt location', async () => {
+    const f = fixture({ status: 'RECEIVED', warehouse: 'warehouse1', to: 'Mysuru', receivedLocation: 'Mysuru' });
+    const w = f.context('warehouse');
+    await assert.rejects(f.contract.TransferCustody(f.context('warehouse', 'warehouse2'), id, 'assembler1', 'Mysuru', '2026-12-15'), /warehouse recorded/);
+    await assert.rejects(f.contract.TransferCustody(w, id, 'assembler1', 'Bengaluru', '2026-12-15'), /shipment destination/);
+    assert.equal(f.writes(), 0);
+    await f.contract.TransferCustody(w, id, 'assembler1', 'Mysuru', '2026-12-15');
+    assert.equal(f.state().custodyTo, 'assembler1');
+    assert.equal(f.state().custodyLocation, 'Mysuru');
+});
+
+test('only assigned assembler may assemble at the recorded custody location', async () => {
+    const f = fixture({ status: 'TRANSFERRED', custodyTo: 'assembler1', custodyLocation: 'Mysuru' });
+    const a = f.context('assembler');
+    const assemblyID = id.replace('BMS-', 'ASSY-');
+    await assert.rejects(f.contract.AssembleComponent(f.context('assembler', 'assembler2'), id, assemblyID, 'Mysuru'), /assembler recorded/);
+    await assert.rejects(f.contract.AssembleComponent(a, id, assemblyID, 'Bengaluru'), /custody transfer/);
+    assert.equal(f.writes(), 0);
+    await f.contract.AssembleComponent(a, id, assemblyID, 'Mysuru');
+    assert.equal(f.state().status, 'ASSEMBLED');
+    assert.equal(f.state().assemblyLocation, 'Mysuru');
+});
+
+test('missing shipment or custody location cannot be replaced with typed data', async () => {
+    const f = fixture({ status: 'SHIPPED' });
+    await assert.rejects(f.contract.ReceiveComponent(f.context('warehouse'), id, 'Mysuru', '2026-12-15'), /shipment destination/);
+    const g = fixture({ status: 'TRANSFERRED', custodyTo: 'assembler1' });
+    await assert.rejects(g.contract.AssembleComponent(g.context('assembler'), id, id.replace('BMS-', 'ASSY-'), 'Mysuru'), /custody transfer/);
+    assert.equal(f.writes() + g.writes(), 0);
 });

@@ -84,6 +84,9 @@ async function addUser({ email, name = '', role }) {
   }
 
   validateRole(role);
+  if (role === 'ASSEMBLER' && (!String(name || '').trim() || String(name).trim().length > 200)) {
+    throw new Error('Assembler company name is required.');
+  }
 
   const user = {
     id: crypto.randomUUID(),
@@ -181,6 +184,19 @@ async function updateUserRole(id, role) {
   }
 }
 
+async function setAssemblerCompanyName(id, name) {
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 200) {
+    throw new Error('Assembler company name is required (maximum 200 characters).');
+  }
+  const db = await getDb();
+  const collection = db.collection('users');
+  const result = await collection.updateOne(
+    { id, role: 'ASSEMBLER' }, { $set: { name: name.trim() } }
+  );
+  if (!result.matchedCount) throw new Error('Assembler account not found.');
+  return publicUser(await collection.findOne({ id }));
+}
+
 async function setUserActive(id, active) {
   if (typeof active !== 'boolean') {
     throw new Error('Active status must be boolean.');
@@ -249,6 +265,7 @@ module.exports = {
   findUserByEmail,
   updateUserRole,
   setUserActive,
+  setAssemblerCompanyName,
   updateGoogleSub,
   removeUser,
 };

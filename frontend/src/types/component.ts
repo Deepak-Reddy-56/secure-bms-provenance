@@ -8,6 +8,9 @@ export interface Component {
   manufactureDate: string;
   location: string;
   status: ComponentStatus;
+  shipmentDestination?: string;
+  receivedLocation?: string;
+  custodyLocation?: string;
   displayComponentID?: string;
   revisionCount?: number;
   qualityDecision?: { eventType: string; reason: string; revisionNumber: number };
@@ -73,18 +76,15 @@ export interface ShipComponentPayload {
 }
 
 export interface ReceiveComponentPayload {
-  location: string;
   receivedDate: string;
 }
 
 export interface TransferCustodyPayload {
-  locationId: string;
+  assemblerId: string;
   transferDate: string;
 }
 
-export interface AssembleComponentPayload {
-  locationId: string;
-}
+export type AssembleComponentPayload = Record<string, never>;
 
 // ── Action result from any lifecycle operation ───────────────
 

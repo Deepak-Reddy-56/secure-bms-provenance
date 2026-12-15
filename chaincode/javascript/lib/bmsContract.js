@@ -494,10 +494,20 @@ class BMSContract extends Contract {
             ctx.clientIdentity.getAttributeValue('hf.EnrollmentID')
             || 'unknown';
 
+        if (!component.warehouse || component.warehouse !== from) {
+            throw new Error('Only the warehouse recorded at receipt can transfer custody.');
+        }
+        if (typeof component.receivedLocation !== 'string' || !component.receivedLocation.trim() || component.receivedLocation.trim().toLowerCase() === 'unknown' ||
+            component.receivedLocation !== component.to || location !== component.receivedLocation) {
+            throw new Error('Transfer location must match the recorded shipment destination and warehouse receipt.');
+        }
+
         // Record the warehouse -> assembler custody handoff.
         component.custodyFrom = from;
         component.custodyTo = to;
-        component.custodyLocation = location;
+        component.custodyLocation = component.receivedLocation;
+        component.custodyLocationCode = component.receivedLocationCode;
+        component.custodyLocationPincode = component.receivedLocationPincode;
         component.transferDate = transferDate;
         component.status = 'TRANSFERRED';
 
@@ -554,9 +564,15 @@ class BMSContract extends Contract {
             ctx.clientIdentity.getAttributeValue('hf.EnrollmentID')
             || 'unknown';
 
+        if (typeof component.to !== 'string' || !component.to.trim() || component.to.trim().toLowerCase() === 'unknown' || location !== component.to) {
+            throw new Error('Receiving location must match the recorded shipment destination.');
+        }
+
         // Record warehouse receipt
         component.warehouse = warehouse;
-        component.receivedLocation = location;
+        component.receivedLocation = component.to;
+        component.receivedLocationCode = component.toCode;
+        component.receivedLocationPincode = component.toPincode;
         component.receiptDate = receiptDate;
         component.status = 'RECEIVED';
 
@@ -632,10 +648,17 @@ class BMSContract extends Contract {
             );
         }
 
+        if (typeof component.custodyLocation !== 'string' || !component.custodyLocation.trim() || component.custodyLocation.trim().toLowerCase() === 'unknown' ||
+            location !== component.custodyLocation) {
+            throw new Error('Assembly location must match the recorded custody transfer.');
+        }
+
         // Record assembly
         component.assembler = assembler;
         component.assemblyID = assemblyID;
-        component.assemblyLocation = location;
+        component.assemblyLocation = component.custodyLocation;
+        component.assemblyLocationCode = component.custodyLocationCode;
+        component.assemblyLocationPincode = component.custodyLocationPincode;
         component.status = 'ASSEMBLED';
 
         await ctx.stub.putState(

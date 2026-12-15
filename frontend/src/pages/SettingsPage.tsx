@@ -6,6 +6,7 @@ import {
   deleteAdminUser,
   getAdminUsers,
   updateAdminUserRole,
+  updateAssemblerCompanyName,
   updateAdminUserStatus,
   type AdminRole,
   type AdminUser,
@@ -60,6 +61,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
+  const [companyEdit, setCompanyEdit] = useState<{ id: string; name: string } | null>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<AdminRole>('MANUFACTURER');
 
@@ -162,7 +164,7 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!email.trim() || !availableCreateRoles.includes(role)) {
+    if (!email.trim() || !availableCreateRoles.includes(role) || (role === 'ASSEMBLER' && !name.trim())) {
       return;
     }
 
@@ -204,6 +206,21 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
       setUsers(current =>
         current.map(item => item.id === updated.id ? updated : item)
       );
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setActionUserId(null);
+    }
+  };
+
+  const saveCompanyName = async () => {
+    if (!companyEdit || !companyEdit.name.trim()) return;
+    setActionUserId(companyEdit.id);
+    setError(null);
+    try {
+      const updated = await updateAssemblerCompanyName(companyEdit.id, companyEdit.name);
+      setUsers(current => current.map(item => item.id === updated.id ? updated : item));
+      setCompanyEdit(null);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -343,13 +360,14 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
         <div className="admin-section-body">
           <form className="admin-form-grid" onSubmit={handleCreate}>
             <div className="admin-field">
-              <label htmlFor="admin-user-name">Name</label>
+              <label htmlFor="admin-user-name">{role === 'ASSEMBLER' ? 'Assembler Company Name' : 'Name'}</label>
               <input
                 id="admin-user-name"
                 type="text"
                 value={name}
                 onChange={event => setName(event.target.value)}
-                placeholder="User name"
+                placeholder={role === 'ASSEMBLER' ? 'Registered company name' : 'User name'}
+                required={role === 'ASSEMBLER'}
                 disabled={saving || availableCreateRoles.length === 0}
               />
             </div>
@@ -854,6 +872,29 @@ export function SettingsPage({ section = 'users' }: SettingsPageProps) {
                           {user.name || 'Unnamed user'}
                         </div>
                         <div className="admin-user-email">{user.email}</div>
+                        {user.role === 'ASSEMBLER' && (
+                          companyEdit?.id === user.id ? (
+                            <div className="admin-field" style={{ marginTop: 8 }}>
+                              <label htmlFor={`company-${user.id}`}>Registered company name</label>
+                              <input id={`company-${user.id}`} maxLength={200}
+                                value={companyEdit.name}
+                                onChange={event => setCompanyEdit({ id: user.id, name: event.target.value })}
+                                disabled={busy} />
+                              <div className="admin-actions">
+                                <button className="btn btn-primary btn-sm" type="button"
+                                  onClick={() => void saveCompanyName()}
+                                  disabled={busy || !companyEdit.name.trim()}>Save</button>
+                                <button className="btn btn-ghost btn-sm" type="button"
+                                  onClick={() => setCompanyEdit(null)} disabled={busy}>Cancel</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button type="button" className="btn btn-ghost btn-sm"
+                              disabled={busy} onClick={() => setCompanyEdit({ id: user.id, name: user.name || '' })}>
+                              Edit company name
+                            </button>
+                          )
+                        )}
                       </td>
                       <td>
                         <span className="admin-role">{ROLE_LABELS[user.role]}</span>

@@ -87,3 +87,10 @@ export async function deleteAdminUser(
   );
   return response.user;
 }
+
+export async function updateAssemblerCompanyName(userId: string, name: string): Promise<AdminUser> {
+  const response = await api.put<UserResponse>(
+    `/api/admin/users/${encodeURIComponent(userId)}/company-name`, { name }
+  );
+  return response.user;
+}

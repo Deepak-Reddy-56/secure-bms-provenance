@@ -16,9 +16,9 @@ function event(eventType, overrides = {}) {
     MANUFACTURED: { manufacturer: 'EVTech Manufacturing' },
     CERTIFIED: { certificateID: 'CERT-BMS-2026-001', complianceReference: 'ISO-9001' },
     SHIPPED: { from: 'Bengaluru', to: 'Mysuru', shipmentID: 'SHIP-TEST-001', shipmentDate: '2026-09-30' },
-    RECEIVED: { receivedDate: '2026-09-30' },
-    TRANSFERRED: { from: 'warehouse1', to: 'assembler1', transferDate: '2026-09-30' },
-    ASSEMBLED: { assemblyID: 'ASSY-001' },
+    RECEIVED: { actor: 'warehouse1', location: 'Mysuru', receivedDate: '2026-09-30' },
+    TRANSFERRED: { actor: 'warehouse1', location: 'Mysuru', from: 'warehouse1', to: 'assembler1', transferDate: '2026-09-30' },
+    ASSEMBLED: { actor: 'assembler1', location: 'Mysuru', assemblyID: 'ASSY-001' },
   };
 
   return { ...base, ...(dataByType[eventType] || {}), ...overrides };
@@ -213,4 +213,20 @@ test('terminal rejection is valid provenance, not approval to continue', () => {
   assert.equal(result.checks.requiredEventsPresent, true);
   assert.deepEqual(result.pendingStages, []);
   assert.match(result.message, /rejection is correctly recorded/);
+});
+
+test('mismatched delivery location is invalid even before assembly', () => {
+  const result = validateProvenance([...validHistory.slice(0, 3), event('RECEIVED', { location: 'Bengaluru' })]);
+  assert.equal(result.status, 'PROVENANCE INVALID');
+  assert.match(result.issues[0], /shipment destination/);
+});
+
+test('mismatched assembly location or receiving custodian is invalid', () => {
+  const moved = validateProvenance([...validHistory.slice(0, 5), event('ASSEMBLED', { location: 'Bengaluru' })]);
+  assert.equal(moved.status, 'PROVENANCE INVALID');
+  assert.match(moved.issues[0], /custody transfer/);
+  const wrongActor = validateProvenance([...validHistory.slice(0, 4), event('TRANSFERRED', { from: 'another-warehouse' })]);
+  assert.equal(wrongActor.status, 'PROVENANCE INVALID');
+  const wrongAssembler = validateProvenance([...validHistory.slice(0, 5), event('ASSEMBLED', { actor: 'assembler2' })]);
+  assert.equal(wrongAssembler.status, 'PROVENANCE INVALID');
 });

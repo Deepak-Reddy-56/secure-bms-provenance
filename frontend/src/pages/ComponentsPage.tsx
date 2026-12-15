@@ -18,7 +18,7 @@ import { getLocations } from '../services/locationService';
 import {
   certifyComponent, shipComponent, receiveComponent,
   requestRevision, rejectComponent, resubmitComponent,
-  transferCustody, assembleComponent, getActiveAssembler,
+  transferCustody, assembleComponent, getActiveAssemblers,
 } from '../services/componentService';
 import type { OperationalAssembler } from '../services/componentService';
 
@@ -167,6 +167,10 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
   const today = new Date().toISOString().split('T')[0];
   const activeID = search.component?.componentID ?? '';
   const componentStatus = search.component?.status ?? '';
+  const displayID = search.component?.displayComponentID || activeID;
+  const receivingLocation = search.component?.shipmentDestination || '';
+  const transferLocation = search.component?.receivedLocation || '';
+  const assemblyLocation = search.component?.custodyLocation || '';
 
   // Register form state
   const [reg, setReg] = useState<RegisterComponentPayload>({
@@ -179,7 +183,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
   const [locations, setLocations] = useState<OperationalLocation[]>([]);
   const [locationsLoading, setLocationsLoading] = useState(false);
   const [locationsError, setLocationsError] = useState<string | null>(null);
-  const [activeAssembler, setActiveAssembler] = useState<OperationalAssembler | null>(null);
+  const [assemblers, setAssemblers] = useState<OperationalAssembler[]>([]);
   const [assemblerLoading, setAssemblerLoading] = useState(false);
   const [assemblerError, setAssemblerError] = useState<string | null>(null);
 
@@ -224,11 +228,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
   }, [permissions.canRegister]);
 
   useEffect(() => {
-    const needsLocations =
-      permissions.canShip ||
-      permissions.canReceive ||
-      permissions.canTransfer ||
-      permissions.canAssemble;
+    const needsLocations = permissions.canShip;
 
     if (!needsLocations) {
       return;
@@ -273,9 +273,6 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
     };
   }, [
     permissions.canShip,
-    permissions.canReceive,
-    permissions.canTransfer,
-    permissions.canAssemble,
     search.component?.location,
   ]);
 
@@ -289,15 +286,20 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
     setAssemblerLoading(true);
     setAssemblerError(null);
 
-    void getActiveAssembler()
-      .then(assembler => {
+    void getActiveAssemblers()
+      .then(items => {
         if (!cancelled) {
-          setActiveAssembler(assembler);
+          setAssemblers(items);
+          setXfr(current => ({
+            ...current,
+            assemblerId: items.some(item => item.id === current.assemblerId)
+              ? current.assemblerId : items.length === 1 ? items[0].id : '',
+          }));
         }
       })
       .catch(err => {
         if (!cancelled) {
-          setActiveAssembler(null);
+          setAssemblers([]);
           setAssemblerError(
             err instanceof Error
               ? err.message
@@ -321,13 +323,11 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
   const [ship, setShip] = useState({ fromLocationId: '', toLocationId: '', shipmentDate: today });
 
   // Receive form state
-  const [recv, setRecv] = useState({ location: '', receivedDate: today });
+  const [recv, setRecv] = useState({ receivedDate: today });
 
   // Transfer form state
-  const [xfr, setXfr] = useState({ locationId: '', transferDate: today });
-
-  // Assemble form state
-  const [assy, setAssy] = useState({ locationId: '' });
+  const [xfr, setXfr] = useState({ assemblerId: '', transferDate: today });
+  const activeAssembler = assemblers.find(item => item.id === xfr.assemblerId);
 
   const handleSearch = () => {
     if (searchInput.trim()) search.search(searchInput.trim());
@@ -545,7 +545,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                 <button key={decision.title} type="button" className={`btn btn-secondary quality-button ${decision.status === 'REJECTED' ? 'REJECTED' : 'REVISION_REQUIRED'}`}
                   disabled={!qualityRemarks.trim() || action.state === 'submitting' || search.state !== 'found'}
                   onClick={() => openConfirm({
-                    title: decision.title, componentID: activeID, actor: actorLabel,
+                    title: decision.title, componentID: displayID, actor: actorLabel,
                     fromStatus: componentStatus, toStatus: decision.status,
                     fields: [{ label: 'Remarks', value: qualityRemarks.trim() }],
                   }, () => action.execute(sig => decision.run(activeID, qualityRemarks.trim(), sig))
@@ -614,7 +614,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
             <div className="panel-body">
               {/* Success result */}
               {action.state === 'success' && action.result && (
-                <div className={`tx-success ${action.result.component.qualityDecision?.eventType ?? action.result.component.status}`} style={{ marginBottom: 'var(--space-5)' }} role="status">
+                <div className={`tx-success ${action.result.component.status === 'MANUFACTURED' && action.result.component.qualityDecision?.eventType === 'REVISION_RESUBMITTED' ? 'REVISION_RESUBMITTED' : action.result.component.status === 'REVISION_REQUIRED' ? 'REVISION_REQUESTED' : action.result.component.status}`} style={{ marginBottom: 'var(--space-5)' }} role="status">
                   <div className="tx-success-header">
                     <span aria-hidden="true">✓</span> Transaction Successful
                   </div>
@@ -896,7 +896,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       const generatedCertificateID = `CERT-${activeID}`;
 
                       openConfirm({
-                        title: 'Certify Component', componentID: activeID, actor: actorLabel,
+                        title: 'Certify Component', componentID: displayID, actor: actorLabel,
                         fromStatus: 'MANUFACTURED', toStatus: 'CERTIFIED',
                         fields: [
                           { label: 'Certificate ID', value: generatedCertificateID },
@@ -910,7 +910,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       <div className="form-grid">
                         <div className="form-group full-width">
                           <label className="form-label">Component ID</label>
-                          <input className="form-input mono" value={activeID || searchInput} disabled
+                          <input className="form-input mono" value={displayID || searchInput} disabled
                             placeholder="Search for a component above first" />
                         </div>
                         <div className="form-group full-width">
@@ -971,7 +971,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       }
 
                       openConfirm({
-                        title: 'Ship Component', componentID: activeID, actor: actorLabel,
+                        title: 'Ship Component', componentID: displayID, actor: actorLabel,
                         fromStatus: 'CERTIFIED', toStatus: 'SHIPPED',
                         fields: [
                           { label: 'Component', value: search.component?.componentType || activeID },
@@ -989,7 +989,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       <div className="form-grid">
                         <div className="form-group full-width">
                           <label className="form-label">Component ID</label>
-                          <input className="form-input mono" value={activeID || searchInput} disabled placeholder="Search for a component above first" />
+                          <input className="form-input mono" value={displayID || searchInput} disabled placeholder="Search for a component above first" />
                         </div>
                         <Field id="ship-trnsp" label="Transporter" value={actorLabel} onChange={() => {}} readOnly />
                         <div className="form-group">
@@ -1087,9 +1087,9 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       e.preventDefault();
                       if (!activeID) { addToast('Search for a component first', 'warning'); return; }
                       openConfirm({
-                        title: 'Receive Component', componentID: activeID, actor: actorLabel,
+                        title: 'Receive Component', componentID: displayID, actor: actorLabel,
                         fromStatus: 'SHIPPED', toStatus: 'RECEIVED',
-                        fields: [{ label: 'Warehouse', value: actorLabel }, { label: 'Location', value: recv.location }],
+                        fields: [{ label: 'Warehouse', value: actorLabel }, { label: 'Location', value: receivingLocation }],
                       }, () => action.execute(sig => receiveComponent(activeID, recv, sig))
                         .then(success => { if(success){handleSuccess(`Component ${activeID} received`);
                       }
@@ -1099,14 +1099,14 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       <div className="form-grid">
                         <div className="form-group full-width">
                           <label className="form-label">Component ID</label>
-                          <input className="form-input mono" value={activeID || searchInput} disabled placeholder="Search for a component above first" />
+                          <input className="form-input mono" value={displayID || searchInput} disabled placeholder="Search for a component above first" />
                         </div>
                         <Field id="recv-wh" label="Warehouse" value={actorLabel} onChange={() => {}} readOnly />
-                        <Field id="recv-loc" label="Location" value={recv.location} onChange={v => setRecv(p => ({ ...p, location: v }))} placeholder="Mysuru" />
+                        <Field id="recv-loc" label="Receiving Location (from shipment)" value={receivingLocation} onChange={() => {}} readOnly placeholder="Shipment destination" />
                         <Field id="recv-date" label="Received Date" type="date" value={recv.receivedDate} onChange={v => setRecv(p => ({ ...p, receivedDate: v }))} />
                       </div>
                       <div style={{ marginTop: 'var(--space-5)' }}>
-                        <button type="submit" className="btn btn-primary" id="btn-receive" disabled={!recv.location || !search.component ||
+                        <button type="submit" className="btn btn-primary" id="btn-receive" disabled={!receivingLocation || !recv.receivedDate || !search.component ||
   search.component.status !== 'SHIPPED'}>Receive Component</button>
                       </div>
                     </form>
@@ -1117,20 +1117,20 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                     <form onSubmit={e => {
                       e.preventDefault();
                       if (!activeID) { addToast('Search for a component first', 'warning'); return; }
-                      const transferLocation = locations.find(item => item.id === xfr.locationId);
+                      
 
                       if (!activeAssembler || !transferLocation) {
-                        addToast('Select the configured assembler and a valid transfer location.', 'warning');
+                        addToast('Select a registered assembler and ensure a warehouse receipt location is recorded.', 'warning');
                         return;
                       }
 
                       openConfirm({
-                        title: 'Transfer Custody', componentID: activeID, actor: actorLabel,
+                        title: 'Transfer Custody', componentID: displayID, actor: actorLabel,
                         fromStatus: 'RECEIVED', toStatus: 'TRANSFERRED',
                         fields: [
                           { label: 'From', value: actorLabel },
                           { label: 'To Assembler', value: activeAssembler.name },
-                          { label: 'Location', value: transferLocation.name },
+                          { label: 'Location', value: transferLocation },
                           { label: 'Transfer Date', value: xfr.transferDate },
                         ],
                       }, () => action.execute(sig => transferCustody(activeID, xfr, sig))
@@ -1141,45 +1141,20 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       <div className="form-grid">
                         <div className="form-group full-width">
                           <label className="form-label">Component ID</label>
-                          <input className="form-input mono" value={activeID || searchInput} disabled placeholder="Search for a component above first" />
+                          <input className="form-input mono" value={displayID || searchInput} disabled placeholder="Search for a component above first" />
                         </div>
                         <Field id="xfr-from" label="From" value={actorLabel} onChange={() => {}} readOnly />
-                        <Field
-                          id="xfr-to"
-                          label="To Assembler"
-                          value={
-                            assemblerLoading
-                              ? 'Loading assembler…'
-                              : activeAssembler
-                                ? activeAssembler.name
-                                : ''
-                          }
-                          onChange={() => {}}
-                          placeholder="No active assembler configured"
-                          readOnly
-                        />
                         <div className="form-group">
-                          <label className="form-label" htmlFor="xfr-loc">
-                            Transfer Location <span className="form-required">*</span>
-                          </label>
-                          <select
-                            id="xfr-loc"
-                            className="form-input"
-                            value={xfr.locationId}
-                            onChange={e => setXfr(p => ({ ...p, locationId: e.target.value }))}
-                            disabled={locationsLoading || !activeAssembler}
-                            required
-                          >
-                            <option value="">
-                              {locationsLoading ? 'Loading locations…' : 'Select transfer location'}
-                            </option>
-                            {locations.map(location => (
-                              <option key={location.id} value={location.id}>
-                                {location.name}
-                              </option>
-                            ))}
+                          <label className="form-label" htmlFor="xfr-to">Assembler Company <span className="form-required">*</span></label>
+                          <select id="xfr-to" className="form-input" value={xfr.assemblerId}
+                            onChange={e => setXfr(p => ({ ...p, assemblerId: e.target.value }))}
+                            disabled={assemblerLoading || assemblers.length === 0} required>
+                            <option value="">{assemblerLoading ? 'Loading assemblers…' : 'Select an assembler company'}</option>
+                            {assemblers.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                           </select>
                         </div>
+                        <Field id="xfr-loc" label="Transfer Location (from warehouse receipt)"
+                          value={transferLocation} onChange={() => {}} readOnly placeholder="Warehouse receipt location" />
                         <Field
                           id="xfr-date"
                           label="Transfer Date"
@@ -1188,7 +1163,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                           onChange={v => setXfr(p => ({ ...p, transferDate: v }))}
                         />
                       </div>
-                      {(assemblerError || (!assemblerLoading && !activeAssembler)) && (
+                      {(assemblerError || (!assemblerLoading && assemblers.length === 0)) && (
                         <div className="alert alert-error" role="alert" style={{ marginTop: 'var(--space-4)' }}>
                           <span className="alert-icon">✕</span>
                           <div className="alert-body">
@@ -1214,18 +1189,9 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                               {componentStatus === 'ASSEMBLED'
                                 ? 'Component is already assembled. View provenance for its assembly details.'
                                 : componentStatus === 'TRANSFERRED'
-                                  ? 'Custody has already been transferred to ' + (activeAssembler?.name || 'the configured assembler') + '.'
+                                  ? 'Custody has already been transferred to the assigned assembler.'
                                   : 'Custody transfer is available only after warehouse receipt. Current status: ' + componentStatus + '.'}
                             </div>
-                          </div>
-                        </div>
-                      )}
-                      {locationsError && (
-                        <div className="alert alert-error" role="alert" style={{ marginTop: 'var(--space-4)' }}>
-                          <span className="alert-icon">✕</span>
-                          <div className="alert-body">
-                            <div className="alert-title">Locations Unavailable</div>
-                            <div className="alert-message">{locationsError}</div>
                           </div>
                         </div>
                       )}
@@ -1238,10 +1204,9 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                             !activeID ||
                             componentStatus !== 'RECEIVED' ||
                             !activeAssembler ||
-                            !xfr.locationId ||
+                            !transferLocation ||
                             !xfr.transferDate ||
-                            assemblerLoading ||
-                            locationsLoading
+                            assemblerLoading
                           }
                         >
                           Transfer Custody
@@ -1256,22 +1221,22 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       e.preventDefault();
                       if (!activeID) { addToast('Search for a component first', 'warning'); return; }
                       const assemblyID = buildAssemblyIdPreview(activeID);
-                      const assemblyLocation = locations.find(item => item.id === assy.locationId);
+                      
 
                       if (!assemblyID || !assemblyLocation) {
-                        addToast('Select a valid assembly location.', 'warning');
+                        addToast('The custody transfer must contain an assembly location.', 'warning');
                         return;
                       }
 
                       openConfirm({
-                        title: 'Assemble Component', componentID: activeID, actor: actorLabel,
+                        title: 'Assemble Component', componentID: displayID, actor: actorLabel,
                         fromStatus: 'TRANSFERRED', toStatus: 'ASSEMBLED',
                         fields: [
                           { label: 'Assembler', value: actorLabel },
                           { label: 'Assembly ID', value: assemblyID },
-                          { label: 'Location', value: assemblyLocation.name },
+                          { label: 'Location', value: assemblyLocation },
                         ],
-                      }, () => action.execute(sig => assembleComponent(activeID, assy, sig))
+                      }, () => action.execute(sig => assembleComponent(activeID, {}, sig))
                         .then(success => {if(success) {handleSuccess(`Component ${activeID} assembled`);
                       }
                     }));
@@ -1279,7 +1244,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                       <div className="form-grid">
                         <div className="form-group full-width">
                           <label className="form-label">Component ID</label>
-                          <input className="form-input mono" value={activeID || searchInput} disabled placeholder="Search for a component above first" />
+                          <input className="form-input mono" value={displayID || searchInput} disabled placeholder="Search for a component above first" />
                         </div>
                         <Field id="assy-asmblr" label="Assembler" value={actorLabel} onChange={() => {}} readOnly />
                         <div className="form-group full-width">
@@ -1300,28 +1265,8 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                             Generated automatically. Format: ASSY-&#123;TYPE4&#125;-&#123;NUMBER2&#125;&#123;DDMMYY&#125;&#123;SERIAL3&#125;.
                           </div>
                         </div>
-                        <div className="form-group">
-                          <label className="form-label" htmlFor="assy-loc">
-                            Assembly Location <span className="form-required">*</span>
-                          </label>
-                          <select
-                            id="assy-loc"
-                            className="form-input"
-                            value={assy.locationId}
-                            onChange={e => setAssy(p => ({ ...p, locationId: e.target.value }))}
-                            disabled={locationsLoading}
-                            required
-                          >
-                            <option value="">
-                              {locationsLoading ? 'Loading locations…' : 'Select assembly location'}
-                            </option>
-                            {locations.map(location => (
-                              <option key={location.id} value={location.id}>
-                                {location.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        <Field id="assy-loc" label="Assembly Location (from custody transfer)"
+                          value={assemblyLocation} onChange={() => {}} readOnly placeholder="Custody transfer location" />
                       </div>
                       {componentStatus !== 'TRANSFERRED' && componentStatus && (
                         <div className="alert alert-info" role="status" style={{ marginTop: 'var(--space-4)' }}>
@@ -1338,15 +1283,6 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                           </div>
                         </div>
                       )}
-                      {locationsError && (
-                        <div className="alert alert-error" role="alert" style={{ marginTop: 'var(--space-4)' }}>
-                          <span className="alert-icon">✕</span>
-                          <div className="alert-body">
-                            <div className="alert-title">Locations Unavailable</div>
-                            <div className="alert-message">{locationsError}</div>
-                          </div>
-                        </div>
-                      )}
                       <div style={{ marginTop: 'var(--space-5)' }}>
                         <button
                           type="submit"
@@ -1356,8 +1292,7 @@ export function ComponentsPage({ onViewProvenance }: ComponentsPageProps) {
                             !activeID ||
                             componentStatus !== 'TRANSFERRED' ||
                             !buildAssemblyIdPreview(activeID) ||
-                            !assy.locationId ||
-                            locationsLoading
+                            !assemblyLocation
                           }
                         >
                           Assemble Component

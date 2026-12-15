@@ -182,6 +182,30 @@ function validateProvenance(history) {
     }
   });
 
+  // Compare handoffs already recorded. Future handoffs are not errors, but
+  // conflicting locations or custodians in recorded events are inconsistencies.
+  const shipment = events.find(event => event?.eventType === 'SHIPPED');
+  const receipt = events.find(event => event?.eventType === 'RECEIVED');
+  const transfer = events.find(event => event?.eventType === 'TRANSFERRED');
+  const assembly = events.find(event => event?.eventType === 'ASSEMBLED');
+
+  if (hasValue(shipment?.to) && hasValue(receipt?.location) &&
+      shipment.to !== receipt.location) {
+    issues.push('Warehouse receipt location does not match the shipment destination.');
+  }
+  if (hasValue(receipt?.actor) && hasValue(transfer?.from) &&
+      receipt.actor !== transfer.from) {
+    issues.push('Custody transfer was not recorded by the receiving warehouse.');
+  }
+  if (hasValue(transfer?.to) && hasValue(assembly?.actor) &&
+      transfer.to !== assembly.actor) {
+    issues.push('Assembly was not performed by the assigned assembler.');
+  }
+  if (hasValue(transfer?.location) && hasValue(assembly?.location) &&
+      transfer.location !== assembly.location) {
+    issues.push('Assembly location does not match the recorded custody transfer.');
+  }
+
   const uniqueIssues = [...new Set(issues)];
   const actorDataComplete =
     events.length > 0 && events.every(event => hasValue(event?.actor));
