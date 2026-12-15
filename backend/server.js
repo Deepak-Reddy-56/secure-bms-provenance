@@ -449,6 +449,22 @@ async function getNextComponentSerial(typeConfig, manufactureDate, identity) {
   return String(nextSerial).padStart(3, '0');
 }
 
+// Display IDs are read-only aliases; only the current ledger-backed alias is accepted.
+function canonicalLookupID(value) {
+  const match = value.match(/^(.*?)(-RE[0-9]{2,}(?:-R)?|-R)$/);
+  return match && validateComponentIdFormat(match[1]).valid ? match[1] : value;
+}
+
+async function resolveComponentLookup(value, identity) {
+  const requested = value.trim().toUpperCase();
+  const id = canonicalLookupID(requested);
+  const component = await getComponentFromLedger(id, identity);
+  if (requested !== id && component.displayComponentID !== requested) {
+    throw new Error('Component not found.');
+  }
+  return { id, component };
+}
+
 function normalizeProvenanceHistory(history) {
   if (!Array.isArray(history)) {
     return [];
@@ -1435,7 +1451,8 @@ const server = http.createServer(async (req, res) => {
       }
 
       const match = pathname.match(/^\/api\/components\/([^/]+)\/verify$/);
-      const id = decodeURIComponent(match[1]).trim().toUpperCase();
+      const requestedID = decodeURIComponent(match[1]).trim().toUpperCase();
+      const id = canonicalLookupID(requestedID);
 
       if (!id) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -1448,7 +1465,7 @@ const server = http.createServer(async (req, res) => {
       const readIdentity = getFabricReadIdentity(session);
 
       try {
-        const component = await getComponentFromLedger(id, readIdentity);
+        const { component } = await resolveComponentLookup(requestedID, readIdentity);
 
         let provenanceAvailable = false;
         let provenanceEventCount = 0;
@@ -1566,9 +1583,10 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(match[1]);
 
       try {
+        const lookup = await resolveComponentLookup(id, getFabricReadIdentity(session));
         const historyStr = await queryChaincode(
           'GetComponentHistory',
-          [id],
+          [lookup.id],
           getFabricReadIdentity(session)
         );
 
@@ -1610,7 +1628,7 @@ const server = http.createServer(async (req, res) => {
       if (parts.length === 4 && parts[3] !== 'overview') {
         const id = decodeURIComponent(parts[3]);
         try {
-          const result = await getComponentFromLedger(id, identity);
+          const { component: result } = await resolveComponentLookup(id, identity);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify(toOperationalComponentView(result)));
         } catch (err) {
@@ -2120,9 +2138,10 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(match[1]);
 
       try {
+        const lookup = await resolveComponentLookup(id, identity);
         const historyStr = await queryChaincode(
           'GetComponentHistory',
-          [id],
+          [lookup.id],
           identity
         );
         const history = JSON.parse(historyStr);
@@ -2149,9 +2168,10 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(pathname.split('/')[3]);
 
       try {
+        const lookup = await resolveComponentLookup(id, identity);
         const historyStr = await queryChaincode(
           'GetComponentHistory',
-          [id],
+          [lookup.id],
           identity
         );
         const history = JSON.parse(historyStr);
